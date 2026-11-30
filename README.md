@@ -4,6 +4,8 @@ Watchr is the automated triage layer between a Detectr finding and a human inves
 
 **Project stage:** repository and design. [Read the Watchr design](docs/design.md)
 
+Watchr's proposed case grouping requires evidence that findings belong to the same operation at the same site within one tenant. A finding with an unresolved site stays separate. [Case membership](docs/design.md#case-membership-within-a-site)
+
 ## First capability — finding a related change ticket
 
 For a Windows service installation, the question is *which change ticket could explain this particular job?* The first model selected for evaluation is `fdtn-ai/Foundation-Sec-1.1-8B-Instruct`. It receives the observed host, service and executable, any available deployment context, and a bounded set of candidate ticket texts. It can nominate one ticket and quote its source passage, or abstain. The original trial used four candidates. [GPU-tested prompt](capabilities/change-ticket/prompt.txt)

@@ -28,6 +28,14 @@ A late result can produce a new consolidated revision that incorporates the othe
 
 For example, execution telemetry might verify that a service ran, the ticket provider might quote a plausible work order, and the earlier-case search might time out. Lookout would receive a single partial assessment showing **Execution verified**, **Possible related change** with the ticket and passage, and **Authorization unresolved**. The assessment also identifies the unavailable earlier-case search. The ticket suggestion alone changes neither the authorization state nor the review priority.
 
+### Case membership within a site
+
+Each case belongs to one tenant and one site. Before looking for related findings, resolve the site of the observed operation from trusted source metadata available at the assessment cutoff. Search only findings with that same tenant and site that the investigating team may read. If the site is missing or conflicting, keep the finding separate until its site can be verified. Different sites can reuse hostnames, addresses and work-order numbers.
+
+Within that scope, require evidence linking each finding to the operation under investigation. Record the finding reference and the evidence for its membership. During consolidation, check every member against the case's tenant and site. The PostgreSQL publisher must enforce the same check when it writes a membership revision, including on replay. Selecting the authoritative source of site identity is an integration dependency for enabling grouping.
+
+The Scenar qualification test should run two sites under one tenant with overlapping timestamps and reused host and work-order identifiers. Require zero cross-site memberships, including after replay. In the same test, verify that findings for one witnessed operation at one site group together, concurrent unrelated jobs stay separate, and findings with unresolved sites stay separate.
+
 ## First capability — originating change ticket
 
 When a Windows service installation is observed, the question is which change ticket, if any, describes that particular maintenance job. The originating ticket can be approved, denied, pending or expired. Its identity and the operation's authorization answer different questions.
