@@ -1,0 +1,44 @@
+# Watchr design
+
+**Status:** proposed architecture. The first capability has been evaluated on synthetic data. This repository currently contains its design and evaluated prompt.
+
+## Place in the investigation workflow
+
+Detectr produces a finding and its evidence references. Watchr takes that finding, the decision time, and context the tenant is permitted to read. Its output is a collection of capability results attached to the finding. Lookout can display each result alongside the original observations so the analyst can inspect the evidence and decide what to investigate.
+
+Watchr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
+
+## Several capabilities can process one finding
+
+For each finding, Watchr selects the enabled, validated capabilities whose input requirements the finding satisfies. A capability declares the question it answers, the finding types and evidence it accepts, the result it produces, and the provider versions covered by its evaluation. Validation makes a capability eligible for use. The deployment chooses which eligible capabilities to enable.
+
+For example, a service installation could receive a possible change ticket and, once a separate retrieval capability qualifies, a list of similar earlier investigations. Both can run against the original finding. A later queue-ranking capability could consume their results if it explicitly declares and has been validated with those inputs. Its behavior when a dependency is missing must be part of that evaluation.
+
+Each result carries the finding reference, capability and version, provider and revision, evidence cutoff, outcome, and source references. Results are attributable independently. Retrying ticket retrieval should update that capability's result idempotently while preserving other capabilities' results. If ticket retrieval is unavailable, an independent earlier-case lookup can still produce its answer.
+
+Adding a validated capability adds a new processing step and result type. Admitting another provider for the same question keeps the existing capability and result contract. This lets Watchr grow both ways without making every alert pass through a fixed chain of models.
+
+## First capability — originating change ticket
+
+When a Windows service installation is observed, the question is which change ticket, if any, describes that particular maintenance job. The originating ticket can be approved, denied, pending or expired. Its identity and the operation's authorization answer different questions.
+
+1. **Prepare the candidates.** Select ticket text available to the tenant by the decision time. Bind the finding and each candidate to a stable source reference and revision. Include the observed host, service, executable, event time and any independently sourced deployment context. Retain the origin of that context. The synthetic trial used four candidates and one selected-ticket verification per alert.
+2. **Ask for a nomination.** The initial provider is Foundation-Sec-1.1-8B-Instruct, running on the GPU. It receives the alert and locally scoped candidate labels and text. The prompt asks for one label and a contiguous quotation, or an explicit abstention. The caller supplies the candidate set and performs source lookups. [Evaluated prompt](../capabilities/change-ticket/prompt.txt)
+3. **Check the response.** Resolve the label against the candidates actually supplied. Check the quote against that exact ticket revision. A valid quotation can support a *possible link*. Its presence alone cannot establish that the quoted job produced this installation. Preserve an explicit abstention separately from a malformed response, an unverifiable quote or an unavailable provider.
+4. **Present the evidence.** For an accepted suggestion, Lookout could show **Possible related change**, the ticket reference and the quoted passage. Record the finding reference, ticket revision, provider and model revision, prompt version, and checks performed. Leave the original finding intact. A missing suggestion leaves the alert available for review.
+
+### What can establish authorization
+
+Suppose two jobs on the same host update the same service during the same window. One job was approved. A model can quote its ticket accurately even when the observed install came from the other job. The synthetic trial reproduced this error with an exact service-name match.
+
+A verified authorization would require both an independent operation-to-work-order binding and an applicable decision from the trusted change authority. One example is a deployment receipt that identifies the observed operation and names its work order. Check tenant, asset, service, executable, action, effective time window, publication time and final disposition. If the operation binding or authority evidence is missing, the card can show the candidate alongside **Authorization unresolved**. Whether a real deployment system supplies this binding is an open integration question.
+
+## How a provider earns a place
+
+Compare the provider with a deterministic baseline using the same alert evidence, candidates, cutoff, lookup budget and queue budget. Use fresh offices and wording, including benign maintenance, wrong-host and stale changes, overlapping jobs, and cases where the right ticket is absent. Retain invalid responses and abstentions in the denominator. Measure correct cited links, wrong nominations on absent tickets, false or misattributed approvals, and confirmed unauthorized executions found within a fixed number of reviews.
+
+The first comparison used exact matching and BM25. Standalone Instruct recovered ten of 24 paraphrased tickets; BM25 recovered none. Instruct also nominated a ticket on 21 of 24 absent-origin alerts. The model belongs in the candidate-suggestion evaluation. The measured errors make abstention and independent work-order binding priorities for the next evaluation. Foundation-Sec Reasoning, Kumo and other models can enter separate comparisons when there is a defined capability and a baseline to beat.
+
+## First integration decisions
+
+Before adopting a production interface, identify the ticket source and its versioned references, the decision-time access rules, and any independent work-order binding. Those choices determine which evidence Watchr can return and which statements Lookout can display. The model name belongs in result provenance, so changing providers does not rename the capability.
