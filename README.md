@@ -1,8 +1,8 @@
 # Alertr
 
-Alertr manages Detectr findings and prepares investigations for analysts in Lookout. Its proposed capabilities include grouping related alerts into cases, selecting the top k alerts for review, and closing verified false positives. Each capability needs its own evidence and qualification. Alertr consolidates the results, then publishes the finding assessments, case membership, review priorities and closure decisions to PostgreSQL. Lookout reads those records to show what is verified, what is suggested, and what still needs investigation. [How consolidation and publication work](docs/design.md#consolidation-and-publication)
+Alertr prepares Detectr findings for investigation. Pipelinr and Alertr share a deployment-wide SIEM destination in `/etc/pipelinr/alerts.json`. Select **PostgreSQL** for Lookout or **Elasticsearch** for Elastic Security. Each deployment stores the same canonical ECSpect alert, including the original Detectr ID, the ingest-bound site and verified evidence. [Configure the SIEM and process a delivery](docs/first-processing.md#choose-the-deployment-siem)
 
-The first processor accepts a native Detectr finding directly or from Pipelinr custody. It publishes the same external alert to PostgreSQL and Elasticsearch. The original Detectr ID stays stable when Alertr adds context. [Canonical alert and processing commands](docs/first-processing.md)
+The first processor accepts a native Detectr publication file or reads the exact finding IDs from Pipelinr custody in the selected backend. Alertr consolidates the alert before publishing it. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
 
 At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
 

@@ -1,0 +1,16 @@
+{
+  "settings": {
+    "index.mapping.source.mode": "stored",
+    "index.final_pipeline": "_none"
+  },
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "binding": {"type": "object", "enabled": false},
+      "alert": {"type": "object", "enabled": false},
+      "validated_with": {"type": "object", "enabled": false},
+      "previous_revision": {"type": "keyword"},
+      "generation": {"type": "long"}
+    }
+  }
+}

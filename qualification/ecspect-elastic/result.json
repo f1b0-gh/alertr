@@ -1,0 +1,63 @@
+{
+  "workspace": "global-siem-destination",
+  "alertr_source_revision": "29531f2e49c227727357f26d73e976b202f428ff",
+  "data": "Both deterministic Windows 4697 alerts from Scenar office 9325011; one integration batch, no sampling or split.",
+  "canonical_ndjson_sha256": "f16a0b749723569dcabcf6684530e74c704e4fddc064fa2ce981212387590ad0",
+  "sdk": "ecspect-sdk-core from the local ecspect-next source tree",
+  "sdk_cargo_lock_sha256": "155ecf59457809e9b68b05eb711d7ab4a80144188aaacb2f1c2e7d41df351569",
+  "catalogue_version": "V20261111",
+  "ecs_version": "9.5.0",
+  "catalogue_scope": "394-entry diagnostic catalogue retaining the Detectr dataset declarations; the full catalogue structural comparison is in ../catalogue-validation.json.",
+  "catalogue_sha256": "760ae7cec0f0a0e338dfe2ac9220453117e7595f274c5031d6af26e679038c5d",
+  "dataset_source_sha256": "6cc0a21d2602a7d17f404326894c084e4af26f1fafa9f904d2756d7746cdc801",
+  "dataset": "detectr.matches",
+  "selection": "sigma_match",
+  "native_mapping_fields": 5151,
+  "native_mapping_sha256": "1da1b2f780138c2272307f0d73993f9726880bc4e4c2ad5411043c6dae6ad6a9",
+  "native_mapping_install_http_status": 400,
+  "default_total_fields_limit": 1000,
+  "search_index_definition_sha256": "d1007f5092739052d5e34816545224a8c6d7dc1ca6752ad28cd65b9bde6d3d7b",
+  "unchanged_sdk_search_fields": [
+    "ecspect.activity",
+    "ecspect.class",
+    "event.action",
+    "event.category",
+    "event.dataset",
+    "event.id",
+    "event.kind",
+    "host.name",
+    "message",
+    "rule.id"
+  ],
+  "timestamp_type": {
+    "sdk": "date",
+    "search_index": "date_nanos"
+  },
+  "elasticsearch_version": "9.5.6",
+  "documents": [
+    {
+      "id": "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb",
+      "canonical_document_sha256": "32090524a766b02da5ab759d16548b4c4b08aad40de0fe365832eae0fb8b0f7c",
+      "sdk_request_sha256": "87a05661565cd18803a11e1f1fb4764672e23e2a0fe48a41b61c003284b63bf3"
+    },
+    {
+      "id": "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9",
+      "canonical_document_sha256": "5737ede70773d26a80695b4f1cde7eb86979906990cb9f27fdd13bec4c8bf624",
+      "sdk_request_sha256": "4592d1692de6d20b56615483e40640e2924db6a84827e1673e6117b6b1bfcc67"
+    }
+  ],
+  "bulk_create_item_status": [
+    201,
+    201
+  ],
+  "bulk_replay_item_status": [
+    409,
+    409
+  ],
+  "exact_sources_reconciled": 2,
+  "verification": [
+    "assess_bulk_raw",
+    "reconcile_raw"
+  ],
+  "model_calls": 0
+}

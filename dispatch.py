@@ -1,10 +1,12 @@
 """Register trusted ingest bindings or process a finite Detectr publication array."""
 
 import argparse
+import http.client
 import re
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import psycopg
@@ -22,7 +24,13 @@ from assess import (
     require,
     verified_records,
 )
+from elastic_store import ElasticStore
 from prepare_catalogue import DATASET, DATASET_NAME, DATASET_SHA256, SELECTION
+from siem_destination import (
+    DEFAULT_DESTINATION,
+    ElasticsearchDestination,
+    read_destination,
+)
 from wasi_executor import load_executor
 
 
@@ -154,7 +162,7 @@ def persist(db, alert, report, previous):
     )
 
 
-def pipelinr_findings(db, tenant, path):
+def finding_ids(path):
     ids = parse(read(path))
     require(
         isinstance(ids, list)
@@ -163,6 +171,10 @@ def pipelinr_findings(db, tenant, path):
         and len(set(ids)) == len(ids),
         "invalid Pipelinr finding IDs",
     )
+    return ids
+
+
+def pipelinr_findings(db, tenant, ids):
     # Keep one finite Detectr batch in input order. Pipelinr also retains advice
     # and unrelated alerts, so never select by time or scan the tenant's history.
     rows = db.execute(
@@ -182,14 +194,66 @@ def pipelinr_findings(db, tenant, path):
     return [indexed[key] for key in ids]
 
 
-def dispatch(db, args, binding):
-    admitted(db, binding)
-    rows = (
-        pipelinr_findings(db, binding.tenant, args.pipelinr_findings)
-        if args.pipelinr_findings
-        else parse(read(args.findings))
-    )
-    db.commit()  # Release the read transaction before any provider invocation.
+class PostgresStore:
+    def __init__(self, db):
+        self.db = db
+
+    def init(self):
+        self.db.execute((Path(__file__).parent / "schema/postgres.sql").read_text())
+
+    def transaction(self):
+        return self.db.transaction()
+
+    def register(self, binding):
+        register(self.db, binding)
+
+    def admitted(self, binding):
+        admitted(self.db, binding)
+
+    def findings(self, tenant, ids):
+        return pipelinr_findings(self.db, tenant, ids)
+
+    def persist(self, item, report, previous):
+        persist(self.db, item, report, previous)
+
+
+@contextmanager
+def open_store(args):
+    if args.pg_service:
+        try:
+            DEFAULT_DESTINATION.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError(
+                "--pg-service conflicts with the installed SIEM destination"
+            )
+        connection = psycopg.connect(service=args.pg_service)
+    else:
+        profile = read_destination(args.destination or DEFAULT_DESTINATION)
+        if isinstance(profile, ElasticsearchDestination):
+            yield ElasticStore(
+                profile.client_config(), profile.index, timeout_ms=profile.timeout_ms
+            )
+            return
+        connection = psycopg.connect(
+            profile.connection_string.get_secret_value(),
+            sslmode="disable",
+            connect_timeout=max(2, (profile.timeout_ms + 999) // 1000),
+        )
+    with connection as db:
+        yield PostgresStore(db)
+
+
+def dispatch(store, args, binding):
+    with store.transaction():
+        store.admitted(binding)
+        rows = (
+            store.findings(binding.tenant, finding_ids(args.pipelinr_findings))
+            if args.pipelinr_findings
+            else parse(read(args.findings))
+        )
+    # Release the PostgreSQL read transaction before any provider invocation.
     require(isinstance(rows, list), "expected a Detectr publication array")
     findings = [Finding.model_validate(v) for v in rows]
     require(
@@ -228,22 +292,6 @@ def dispatch(db, args, binding):
             ),
             "invalid predecessor identity or revision",
         )
-        # An exact replay preserves its original validation receipt.
-        with db.transaction():
-            stored = dict(
-                db.execute(
-                    "SELECT revision,alert FROM alertr.alert WHERE tenant=%s AND site_id=%s AND revision=ANY(%s)",
-                    (
-                        binding.tenant,
-                        binding.site_id,
-                        [a["alertr"]["revision"] for a in items],
-                    ),
-                ).fetchall()
-            )
-        if not args.ecspect and all(
-            stored.get(item["alertr"]["revision"]) == item for item in items
-        ):
-            return items
         report = {
             "scope": "detectr-v1-source-and-custody",
             "native_catalogue_checked": False,
@@ -261,17 +309,23 @@ def dispatch(db, args, binding):
                 ),
             }
 
-        with db.transaction():
+        with store.transaction():
             for item in sorted(items, key=lambda a: a["event"]["id"]):
-                persist(db, item, report, previous.get(item["event"]["id"]))
+                store.persist(item, report, previous.get(item["event"]["id"]))
     return items
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument(
+        "--destination",
+        type=Path,
+        help=f"deployment SIEM configuration (default {DEFAULT_DESTINATION})",
+    )
+    target.add_argument(
         "--pg-service",
-        help="local libpq service name; credentials belong in the service file",
+        help="legacy libpq service for installations without a global SIEM configuration",
     )
     subs = parser.add_subparsers(dest="operation", required=True)
     subs.add_parser("init")
@@ -324,15 +378,13 @@ def main():
     )
     args = parser.parse_args()
     try:
-        with psycopg.connect(
-            **({"service": args.pg_service} if args.pg_service else {})
-        ) as db:
+        with open_store(args) as store:
             if args.operation == "init":
-                db.execute((Path(__file__).parent / "schema/postgres.sql").read_text())
+                store.init()
                 return
             binding = Binding.model_validate(parse(read(args.binding)))
             if args.operation == "register-binding":
-                register(db, binding)
+                store.register(binding)
                 return
             require(
                 1 <= args.timeout <= 1800 and 1 <= args.validation_timeout <= 3600,
@@ -343,12 +395,13 @@ def main():
                 or all((args.ecspect, args.catalogue, args.scratch)),
                 "native validation requires --ecspect, --catalogue and --scratch",
             )
-            items = dispatch(db, args, binding)
+            items = dispatch(store, args, binding)
         for item in items:
             print(compact(item).decode())
     except (
         OSError,
         subprocess.SubprocessError,
+        http.client.HTTPException,
         psycopg.Error,
         ValueError,
         KeyError,

@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import psycopg
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 
 from assess import Contract, compact, parse
 
@@ -27,6 +27,27 @@ class ClientConfig(Contract):
     api_key: SecretStr | None = None
     ca_file: str | None = None
 
+    @model_validator(mode="after")
+    def check_origin(self):
+        try:
+            endpoint = urlsplit(self.endpoint)
+            valid = (
+                endpoint.scheme in {"https", "http"}
+                and endpoint.hostname
+                and endpoint.username is None
+                and endpoint.password is None
+                and not endpoint.query
+                and not endpoint.fragment
+                and endpoint.path in ("", "/")
+                and endpoint.port != 0
+                and (self.api_key is None or endpoint.scheme == "https")
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError("invalid Elasticsearch origin or API key transport")
+        return self
+
 
 def load_config(path):
     try:
@@ -39,21 +60,7 @@ def load_config(path):
             data = stream.read(65537)
             if len(data) > 65536:
                 raise DeliveryError("client configuration exceeds 64 KiB")
-            config = ClientConfig.model_validate(parse(data))
-        endpoint = urlsplit(config.endpoint)
-        if (
-            endpoint.scheme not in {"https", "http"}
-            or not endpoint.hostname
-            or endpoint.username is not None
-            or endpoint.password is not None
-            or endpoint.query
-            or endpoint.fragment
-            or endpoint.path not in ("", "/")
-            or endpoint.port == 0
-            or (config.api_key and endpoint.scheme != "https")
-        ):
-            raise ValueError
-        return config
+            return ClientConfig.model_validate(parse(data))
     except DeliveryError:
         raise
     except (ValueError, OSError):
@@ -61,12 +68,15 @@ def load_config(path):
 
 
 class ElasticIndex:
-    def __init__(self, config, index):
+    def __init__(self, config, index, timeout_ms=30000):
         if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,254}", index):
             raise DeliveryError(
                 "expected a concrete lowercase Elasticsearch index name"
             )
         self.index = index
+        if type(timeout_ms) is not int or not 1 <= timeout_ms <= 120000:
+            raise DeliveryError("invalid Elasticsearch timeout")
+        self.timeout = timeout_ms / 1000
         self.endpoint = urlsplit(config.endpoint)
         self.headers = {"Content-Type": "application/json"}
         if config.api_key:
@@ -79,29 +89,42 @@ class ElasticIndex:
             else None
         )
 
-    def request(self, method, suffix="", payload=None):
+    def request(self, method, suffix="", payload=None, *, max_bytes=16 << 20):
         host, port = self.endpoint.hostname, self.endpoint.port
         connection = (
-            http.client.HTTPSConnection(host, port, context=self.tls, timeout=30)
+            http.client.HTTPSConnection(
+                host, port, context=self.tls, timeout=self.timeout
+            )
             if self.tls
-            else http.client.HTTPConnection(host, port, timeout=30)
+            else http.client.HTTPConnection(host, port, timeout=self.timeout)
         )
         with closing(connection):
-            connection.request(
-                method,
-                f"/{self.index}{suffix}",
-                body=compact(payload) if payload is not None else None,
-                headers=self.headers,
-            )
-            response = connection.getresponse()
-            return response.status, json.load(response)
+            try:
+                connection.request(
+                    method,
+                    f"/{self.index}{suffix}",
+                    body=compact(payload) if payload is not None else None,
+                    headers=self.headers,
+                )
+                response = connection.getresponse()
+                data = response.read(max_bytes + 1)
+            except (OSError, ValueError, http.client.HTTPException):
+                # HTTP libraries can echo a rejected Authorization header or status line.
+                raise DeliveryError("Elasticsearch request failed") from None
+            if len(data) > max_bytes:
+                raise DeliveryError("Elasticsearch response exceeds size limit")
+            try:
+                result = json.loads(data)
+            except (ValueError, UnicodeError):
+                raise DeliveryError("invalid Elasticsearch response") from None
+            if not isinstance(result, dict):
+                raise DeliveryError("invalid Elasticsearch response")
+            return response.status, result
 
-    def ensure_index(self):
-        definition = parse(
-            (Path(__file__).parent / "schema/elastic-index.json").read_bytes()
-        )
+    def ensure_index(self, schema="elastic-index.json", *, create=True):
+        definition = parse((Path(__file__).parent / "schema" / schema).read_bytes())
         status, result = self.request("GET", "?flat_settings=true")
-        if status == 404:
+        if status == 404 and create:
             status, result = self.request("PUT", payload=definition)
             if (
                 status != 200
@@ -123,9 +146,7 @@ class ElasticIndex:
             or settings.get("index.mapping.source.mode", "stored") != "stored"
             or settings.get("index.final_pipeline", "_none") != "_none"
         ):
-            raise DeliveryError(
-                "Elasticsearch index differs from the canonical alert mapping"
-            )
+            raise DeliveryError("Elasticsearch index differs from the expected mapping")
 
     def deliver(self, generation, alert):
         finding = alert["event"]["id"]

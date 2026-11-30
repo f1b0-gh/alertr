@@ -1,0 +1,99 @@
+{
+  "settings": {
+    "index.mapping.source.mode": "stored",
+    "index.final_pipeline": "_none"
+  },
+  "mappings": {
+    "dynamic": "false",
+    "properties": {
+      "@timestamp": {
+        "type": "date_nanos"
+      },
+      "event": {
+        "properties": {
+          "id": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          },
+          "kind": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          },
+          "action": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          },
+          "category": {
+            "ignore_above": 1024,
+            "synthetic_source_keep": "none",
+            "type": "keyword"
+          },
+          "dataset": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          }
+        }
+      },
+      "ecspect": {
+        "properties": {
+          "class": {
+            "type": "keyword"
+          },
+          "activity": {
+            "type": "keyword"
+          }
+        }
+      },
+      "rule": {
+        "properties": {
+          "id": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          }
+        }
+      },
+      "tenant": {
+        "type": "keyword"
+      },
+      "site": {
+        "properties": {
+          "id": {
+            "type": "keyword"
+          }
+        }
+      },
+      "host": {
+        "properties": {
+          "name": {
+            "ignore_above": 1024,
+            "type": "keyword"
+          }
+        }
+      },
+      "message": {
+        "type": "match_only_text"
+      },
+      "alertr": {
+        "properties": {
+          "revision": {
+            "type": "keyword"
+          },
+          "evidence": {
+            "type": "object",
+            "enabled": false
+          },
+          "capabilities": {
+            "properties": {
+              "capability": {
+                "type": "keyword"
+              },
+              "status": {
+                "type": "keyword"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

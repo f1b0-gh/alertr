@@ -41,3 +41,22 @@ uv run --locked --no-env-file python qualification/test_dual_store.py \
 ```
 
 The native catalogue trial checks the two original Detectr events, both deterministic Alertr alerts, both partial revisions and four single-field negative controls. A separate positive-only dispatch used the selected catalogue declarations and a fresh PostgreSQL database. The native CLI accepted both deterministic alerts, PostgreSQL stored the validation receipt and the emitted alerts matched the original bytes. The published catalogue result identifies the exact scope, dataset configuration and diagnostics of the mixed-control run. [ECSpect structural qualification](catalogue-validation.json)
+
+## Independent PostgreSQL and Elasticsearch destinations
+
+The same native Pipelinr binary published the same two Scenar findings into each selected backend. Alertr read both finding IDs from custody, applied the ingest binding, and published two successive revisions. The comparison checked the full alert from dispatch against the backend search result at each revision. It also checked exact retries, outdated predecessors and site isolation. The Elasticsearch run verified that the disposable PostgreSQL backend was stopped and unreachable. The result records the workspace revisions, inputs, field definitions, backend versions and document digests. [Result](siem-destination-result.json)
+
+Start with two fresh disposable destinations. Provision Pipelinr's raw tables and Lookout fixtures in PostgreSQL and its custody index in Elasticsearch. Set `native` to the directory produced by `native_findings.py`. Use a separate output directory for each run. After the PostgreSQL run, stop that disposable PostgreSQL container and retain its destination file for the independent reachability check.
+
+```sh
+uv run --locked --no-env-file python qualification/test_siem_destination.py run \
+  --destination "$pg_destination" --pipelinr "$publisher" --native "$native" --out "$pg_run"
+# Stop the qualification PostgreSQL container before the Elasticsearch run.
+uv run --locked --no-env-file python qualification/test_siem_destination.py run \
+  --destination "$es_destination" --pipelinr "$publisher" --native "$native" --out "$es_run" \
+  --unavailable-postgres "$pg_destination" --stopped-pg-container "$pg_container"
+uv run --locked --no-env-file python qualification/test_siem_destination.py compare \
+  --postgres "$pg_run" --elastic "$es_run" --pipelinr-workspace "$pipelinr_workspace" --out "$result"
+```
+
+A separate SDK control sent native ECSpect bulk requests to Elasticsearch and compared both retrieved sources with the original canonical alerts. [SDK reproduction](ecspect-elastic/README.md) · [Observed results](ecspect-elastic/result.json)

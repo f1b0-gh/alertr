@@ -131,19 +131,17 @@ def qualify(args):
             )
         )
 
+    processor = [sys.executable, "dispatch.py", "--destination", args.destination]
     with psycopg.connect(autocommit=True) as db:
-        command(sys.executable, "dispatch.py", "init")
+        command(*processor, "init")
         command(
-            sys.executable,
-            "dispatch.py",
+            *processor,
             "register-binding",
             binding=native / "binding.json",
         )
 
         def dispatch(stage, **flags):
-            output = command(
-                sys.executable, "dispatch.py", "process", **process, **flags
-            )
+            output = command(*processor, "process", **process, **flags)
             (args.out / f"{stage}.ndjson").write_bytes(output)
             documents = [json.loads(line) for line in output.splitlines()]
             by_id = {doc["event"]["id"]: doc for doc in documents}

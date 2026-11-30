@@ -1,0 +1,83 @@
+{
+  "alertr": {
+    "source_revision": "29531f2e49c227727357f26d73e976b202f428ff",
+    "workspace": "global-siem-destination"
+  },
+  "canonical_index_definition_sha256": "d1007f5092739052d5e34816545224a8c6d7dc1ca6752ad28cd65b9bde6d3d7b",
+  "comparison": "Exact full JSON from Alertr stdout and scoped searches on both selected stores at two revisions.",
+  "cutoffs": [
+    "2025-05-12T10:00:00Z",
+    "2025-05-12T10:01:00Z",
+    "2025-05-12T10:02:00Z"
+  ],
+  "data": "Scenar office 9325011, four records, two Windows 4697 service installations",
+  "elasticsearch_version": "9.5.6",
+  "features": [
+    "Computer",
+    "EventID",
+    "EventRecordID",
+    "SystemTime",
+    "ServiceName",
+    "ServiceFileName"
+  ],
+  "generations_verified": [
+    1,
+    2
+  ],
+  "historical_retry_preserved_head": true,
+  "initial_matches_dual_store_baseline": true,
+  "live_mapping_sha256": "f3239c8cae046a561abd221268cfcf224a9f341ace6bec53211037cce0fd1f0c",
+  "native_inputs_sha256": {
+    "batch.json": "3d16030f4452fa1051f33aec25c7fcd3e72a99eb539d311c3a6158096fbbb650",
+    "binding.json": "0d72f591ea2450747e7fef7e1eb75d457f14c526df4a531abc8a387580019058",
+    "findings.json": "e76c1626801772e63a6ab5fad548675d342c53b45021281babf538a601a70a73",
+    "lines.json": "f5457ea8a2b8b9628b85ffb567253657136bd4b5674db8a86bd0bece2041d33b",
+    "match-receipt.json": "4c8ade038aa8f41ce4655fb5cc7df5e167e2135a381a13c88592f16cb3c08df7",
+    "package.json": "7b340bf7879f8141e2cc259f51547292585ba759fbc59be8c40d664d923c665f",
+    "raw-receipt.json": "bff1198e63dd1a3845e1451f3d4e8fd41f782b2abc70837103b9a6028af657b6",
+    "raw.ndjson": "06b7a2846036c8c357bf654e20f4fd77d10f8514ffb75da8e440c916361eb8ac",
+    "tickets.json": "353073f5529155b0355a3e8c19fe769f1b802862244dd919e282dfcd975db797",
+    "worker-request-1.json": "f6f8e2045001a3c05ae8dea41b3f5ceab004548282fca92cfc9d465d5f28e5bc",
+    "worker-request-2.json": "3abf04a71afd4d65b68940f748202166e666827640c13349b242d28cc1dd2ac8"
+  },
+  "pipelinr": {
+    "source_revision": "271a9797c1964c739f3ae72d7ca69d296301f560",
+    "workspace": "detectr-siem-destination"
+  },
+  "pipelinr_binary_sha256": "f3f7f8e96b7b2b4a38870a5adb794267b98aee6c61ba272b73f3ad042652a849",
+  "postgres_container_observed_stopped": true,
+  "postgres_unreachable_during_elasticsearch": true,
+  "postgresql_version": "19.0 (Debian 19.0-2.pgdg13+1)",
+  "publish": {
+    "already_present": 0,
+    "created": 2
+  },
+  "publish_retry": {
+    "already_present": 2,
+    "created": 0
+  },
+  "refused": [
+    "missing_predecessor",
+    "stale_predecessor",
+    "site_rebinding",
+    "unregistered_site",
+    "wrong_tenant"
+  ],
+  "scope": {
+    "site_id": "north",
+    "tenant": "acme"
+  },
+  "search_hits": 2,
+  "sha256_by_stage": {
+    "initial": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "5737ede70773d26a80695b4f1cde7eb86979906990cb9f27fdd13bec4c8bf624",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "32090524a766b02da5ab759d16548b4c4b08aad40de0fe365832eae0fb8b0f7c"
+    },
+    "revised": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "fbff4ff1a9121d7b1d11d21a0f16da4c62cd9665b82e289a71953acc419dc43f",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "ec280021a9ca9be0e285535b404909132f584952774e03cb4c9b74381af7c3e0"
+    }
+  },
+  "split": "all four records in one integration batch",
+  "wrong_scope_search_hits": 0
+}
