@@ -1,8 +1,6 @@
 # The canonical alert
 
-Alertr prepares an existing Detectr alert for investigation. Pipelinr retains the original Detectr publication. Alertr reads that publication, its match receipt and its ingest-bound raw evidence, runs enabled capabilities, and consolidates their results into one alert. The deployment SIEM stores the complete alert as PostgreSQL JSONB or an Elasticsearch document. Both paths use the same consolidation code.
-
-The qualification includes a retrieved example with the raw-storage coordinates excluded for sharing. Both stores retain the complete object. The end-to-end comparison checked both the initial and revised alerts with each backend selected independently. [Example alert](../qualification/alert-example.json) · [Full-document equality checks](../qualification/siem-destination-result.json)
+Pipelinr orchestrates the workflow. Detectr matches events and emits native findings. Alertr checks the findings against the ingest-bound raw evidence, runs enabled capabilities and publishes the consolidated alerts. Only Alertr opens a connection to the selected SIEM. Pipelinr verifies acknowledgments and retains the references needed to recover an interrupted job. [Example canonical alert](../qualification/alert-example.json) · [End-to-end qualification](../qualification/test_workflow_delivery.py)
 
 ## Object and identity
 
@@ -23,51 +21,50 @@ The root fields `@timestamp`, `ecspect`, `event` and `rule` come directly from t
 
 ## Choose the deployment SIEM
 
-Install a single operator-managed destination file at `/etc/pipelinr/alerts.json` for both commands. The native Pipelinr publisher and Alertr accept the same JSON and default to that path. To use a different installation path, give **both** commands the same `--destination FILE`. Restrict access to the file because it can contain credentials. An unreadable or invalid profile stops processing. The Foundation-Sec capability is configured separately.
+Install one private, operator-managed file at `/etc/alertr/alerts.json`. It selects the backend for the deployment. PostgreSQL host, database and write credentials, or the Elasticsearch endpoint, index prefix and API key, belong in this file. Pipelinr may pass an alternate **path** to Alertr. Only Alertr reads its contents. To migrate the earlier `/etc/pipelinr/alerts.json` installation, move the file or specify its existing path explicitly.
 
-| Deployment | Pipelinr retains the native publication in | Alertr publishes to |
-| --- | --- | --- |
-| PostgreSQL / Lookout | `public.pipelinr_alerts` and the existing Lookout projection | `alertr.alert` (history) and `alertr.current_alert` (current revision) |
-| Elasticsearch / Elastic Security | The concrete index named by `index`, keyed by `tenant:publication_id` | `<index>-alertr`, keyed by `event.id`. Revision state and trusted ingest bindings use separate indices. |
+| Destination | Alertr stores |
+| --- | --- |
+| PostgreSQL 19 | The complete JSONB alert and its revision history in `alertr.alert`. Lookout’s native projection and the canonical alert commit together. Read the current revision via `alertr.current_alert`. |
+| Elasticsearch | The complete alert as stored `_source` in `<index>-alertr`. Alertr uses companion indices for revision state and trusted site bindings. |
 
-This PostgreSQL example uses a local Unix socket and explicitly names the database and user.
-
-```json
-{"destination":"postgresql","connection_string":"host=/run/postgresql dbname=lookout user=pipelinr sslmode=disable","timeout_ms":5000,"max_in_flight":4}
-```
-
-This Elasticsearch example uses a protected local endpoint.
+Choose one profile. This PostgreSQL example uses a protected local Unix socket.
 
 ```json
-{"destination":"elasticsearch","endpoint":"http://127.0.0.1:9200","index":"pipelinr-alerts","api_key":null,"timeout_ms":5000,"max_in_flight":4}
+{"destination":"postgresql","connection_string":"host=/run/postgresql dbname=lookout user=alertr sslmode=disable","timeout_ms":5000,"max_in_flight":4}
 ```
 
-Alertr processes each batch sequentially. `max_in_flight` bounds Pipelinr's delivery concurrency. For PostgreSQL use a protected local connection or an authenticated tunnel. Elasticsearch API keys require HTTPS. The legacy `--pg-service` option is available to Alertr installations without a global destination file.
+This Elasticsearch example uses an authenticated HTTPS endpoint. Supply the encoded API key through the privately installed file.
+
+```json
+{"destination":"elasticsearch","endpoint":"https://elastic.example.org:9200","index":"security","api_key":"<encoded-api-key>","timeout_ms":5000,"max_in_flight":4}
+```
 
 ## Process a Pipelinr delivery
 
-Provision Pipelinr's destination first. The PostgreSQL path requires its raw table plus the Lookout migrations and tenant registration. The Elasticsearch path requires Pipelinr's concrete custody index with its tenant, ID and payload mapping. Use a Pipelinr publisher supporting `publish-detectr` with the selected destination. Alertr setup and binding registration then use the same commands for either deployment.
+Install Alertr’s locked dependencies and provision its chosen backend. PostgreSQL deployments also need Lookout’s schema, an active tenant binding and permission for Alertr to call `lookout.project_detectr(text,text,text)`. Register the trusted S3 binding at acquisition with the registrar identity.
 
 ```sh
 uv sync --locked --python 3.12
 uv run --locked --no-env-file python dispatch.py init
 uv run --locked --no-env-file python dispatch.py register-binding --binding binding.json
-
-pipelinr-alerts publish-detectr --tenant acme --input findings.json \
-  --sha256 "$accepted_artifact_sha256"
-uv run --locked --no-env-file python dispatch.py process \
-  --pipelinr-findings publication-ids.json --binding binding.json \
-  --raw raw.ndjson --raw-receipt raw-receipt.json --match-receipt match-receipt.json \
-  --cutoff 2025-05-12T10:00:00Z
 ```
 
-Run `init` with the provisioning identity. Register trusted bindings at acquisition. Invoke `process` after the finite Pipelinr publish succeeds. A deployment selects its SIEM independently of the alert contents.
+Run `init` once when upgrading an existing deployment. It provisions the PostgreSQL workflow receipt table or verifies the Elasticsearch indices.
 
-`publication-ids.json` is a JSON array of the finding IDs in the accepted batch. Alertr reads those exact IDs under the trusted tenant from the selected custody table or index and verifies the retained envelope before consolidation. `--findings findings.json` accepts the same native publication array directly. Both paths check the complete match set, observation time, publication and candidate IDs, original versioned raw receipt, exact bytes and record occurrence. Standard output contains one committed alert per line. An empty native match set produces zero lines.
+Run the job through Pipelinr. The runtime file identifies the Detectr executable, its pinned digest, its artifact directory and the Python interpreter and dispatch entry point from the Alertr installation. The job identifies the rule package, input batch, binding, raw evidence, source receipt and evidence cutoff.
+
+```sh
+pipelinr detectr-alertr runtime.json job.json /var/lib/pipelinr/jobs/office-42
+```
+
+Detectr produces the match receipt and finding array. Alertr reads the exact array from the handoff, verifies it against the evidence and returns one completion receipt with the handoff ID, finding-file SHA-256 and committed count. Empty batches acknowledge zero. A missing or mismatched acknowledgment leaves the step pending. Use the same job and state directory to retry. [Pipelinr workflow configuration](https://github.com/f1b0-gh/pipelinr/blob/main/docs/detectr-alertr.md)
+
+The terminal `alertr.workflow-ack/1` contains `handoff_id`, `findings_sha256` and `committed`. PostgreSQL stores the acknowledgment and selected revisions in `alertr.workflow_receipt` in the same transaction as the alerts. Elasticsearch retains the selected outcomes in its state index before applying the batch. On retry it can finish a committed prefix from those outcomes. A completed handoff can be acknowledged again without running the optional provider a second time.
 
 The trusted binding export contains the tenant, site, S3 endpoint, bucket, key, immutable version, mapping revision and raw receipt digest. This first adapter consumes Windows envelopes with `kind` and `fields`. Its pre-match source event ID is SHA-256 of compact JSON `["alertr.raw-record/1", tenant, endpoint, raw_receipt_sha256, one_based_line]`. This ties the finding to a source occurrence even when the same bytes arrive in two buckets. Older publications require a verified source binding before processing. [Acquisition and replay](raw-bucket-site.md) · [Qualified native input generator](../qualification/native_findings.py)
 
-Supply `--predecessors previous.json` when changing an alert, mapping each finding ID to its expected current revision. PostgreSQL rolls back the batch on a stale predecessor. Elasticsearch commits per finding. A failing batch can have a committed prefix, so retry the same input and predecessor map. An exact historical replay returns the original revision without moving the head. Readers need tenant/site authorization in the consuming service. On PostgreSQL the processor needs schema USAGE, SELECT on the ingest binding and current view, SELECT/INSERT on history, and SELECT/INSERT/UPDATE on the head table. The Pipelinr path also needs SELECT on its raw delivery table.
+Supply `--predecessors previous.json` when changing an alert, mapping each finding ID to its expected current revision. PostgreSQL rolls back the batch on a stale predecessor. Elasticsearch commits per finding. A failing batch can have a committed prefix, so retry the same input and predecessor map. An exact historical replay preserves the newer head. Readers need tenant/site authorization in the consuming service. On PostgreSQL the processor needs schema USAGE, SELECT on the ingest binding and current view, SELECT/INSERT on history, and SELECT/INSERT/UPDATE on the head table. For workflow receipts, grant SELECT and INSERT on `alertr.workflow_receipt`. Grant the writer USAGE on the Lookout schema and EXECUTE on its native projection function. The orchestrated handoff reads the original Detectr envelope from the producer artifact.
 
 Structural checks on the Detectr contract and custody checks run for every alert. For an additional native ECSpect catalogue check, stage the complete catalogue from the sibling checkout into a new directory. Pass the same CLI and catalogue directory and a writable scratch directory to `process` using `--ecspect`, `--catalogue` and `--scratch` together.
 

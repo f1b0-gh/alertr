@@ -197,6 +197,76 @@ class ElasticStore:
                 rows.append(value)
         return rows
 
+    def _handoff(self, receipt):
+        """Reserve the job and compare its immutable input binding on every read."""
+        self._verify_index(self.state)
+        doc_id = "handoff-" + receipt["ack"]["handoff_id"]
+        initial = {"generation": 0, "validated_with": receipt}
+        doc = _read(self.state, doc_id)
+        if doc is None:
+            _write(self.state, doc_id, initial)
+            doc = _read(self.state, doc_id)
+        require(
+            doc is not None and _same(doc["_source"]["validated_with"], receipt),
+            "handoff identity already bound to different inputs",
+        )
+        require(doc["_source"]["generation"] in (0, 1, 2), "invalid handoff state")
+        return doc
+
+    def recover_handoff(self, receipt, native):
+        job = receipt["ack"]["handoff_id"]
+        doc = self._handoff(receipt)
+        phase = doc["_source"]["generation"]
+        if phase == 0:
+            return False
+        if phase == 1:
+            # Every selected outcome exists before phase 1 becomes visible. Reuse
+            # those outcomes even if the caller lost the previous write's reply.
+            for finding in sorted(native):
+                plan = _read(self.state, f"plan-{job}-{finding}")
+                require(plan is not None, "missing prepared handoff revision")
+                selected = plan["_source"]
+                item = selected["alert"]
+                require(
+                    item["event"]["id"] == finding
+                    and item["tenant"] == receipt["tenant"]
+                    and item["site"]["id"] == receipt["site_id"],
+                    "invalid prepared handoff identity",
+                )
+                self.persist(
+                    item, selected["validated_with"], selected["previous_revision"]
+                )
+            if not _write(
+                self.state, doc["_id"], doc["_source"] | {"generation": 2}, before=doc
+            ):
+                require(
+                    self._handoff(receipt)["_source"]["generation"] == 2,
+                    "handoff completion conflict",
+                )
+        return True
+
+    def commit_handoff(self, receipt, items, report, previous, native):
+        doc = self._handoff(receipt)
+        if doc["_source"]["generation"] == 0:
+            job = receipt["ack"]["handoff_id"]
+            for item in items:
+                finding = item["event"]["id"]
+                # First create wins a nondeterministic provider race. The selected
+                # document is immutable and the recovery path always reads it back.
+                _write(
+                    self.state,
+                    f"plan-{job}-{finding}",
+                    {
+                        "alert": item,
+                        "validated_with": report,
+                        "previous_revision": previous.get(finding),
+                    },
+                )
+            _write(
+                self.state, doc["_id"], doc["_source"] | {"generation": 1}, before=doc
+            )
+        require(self.recover_handoff(receipt, native), "incomplete handoff preparation")
+
     def persist(self, alert, report, previous: str | None):
         finding = alert["event"]["id"]
         assessment = alert["alertr"]

@@ -110,6 +110,10 @@ def load_executor(path):
         raw = stream.read(8193)
     if len(raw) > 8192:
         raise ValueError("oversized executor configuration")
+    return parse_executor(raw)
+
+
+def parse_executor(raw):
     data = parse(raw)
     if isinstance(data, dict) and data.get("enabled") is False:
         Disabled.model_validate(data)
