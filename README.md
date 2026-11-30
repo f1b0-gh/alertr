@@ -4,7 +4,7 @@ Watchr is the automated triage layer between a Detectr finding and a human inves
 
 **Project stage:** repository and design. [Read the Watchr design](docs/design.md)
 
-Watchr's proposed case grouping requires evidence that findings belong to the same operation at the same site within one tenant. A finding with an unresolved site stays separate. [Case membership](docs/design.md#case-membership-within-a-site)
+Ingest must bind every accepted event to exactly one site within its tenant. Watchr uses that binding throughout triage and groups findings only when evidence links them to the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
 
 ## First capability — finding a related change ticket
 
