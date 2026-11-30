@@ -4,7 +4,7 @@ The first processor publishes Windows alerts with their verified raw evidence to
 
 ## Place in the investigation workflow
 
-Detectr produces findings and their evidence references. Alertr manages those findings and prepares investigations for Lookout. It uses the finding, the decision time, and context the investigating team may read. Its capabilities return evidence and proposed decisions. Alertr consolidates them before dispatching the results to the configured SIEM. In the PostgreSQL deployment, Lookout can read them alongside the original findings.
+Pipelinr schedules each step and checks its acknowledgment before continuing. Detectr owns the findings and evidence references it produces. Alertr manages those findings and prepares investigations for Lookout. It uses the finding, the decision time, and context the investigating team may read. Its capabilities return evidence and proposed decisions. Alertr consolidates them before dispatching the results to the configured SIEM. In the PostgreSQL deployment, Lookout can read them alongside the original findings.
 
 Alertr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
 

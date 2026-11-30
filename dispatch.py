@@ -2,26 +2,33 @@
 
 import argparse
 import http.client
+import json
 import re
 import subprocess
 import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
 
 from assess import (
     Binding,
+    Contract,
     Finding,
+    Sha,
     Ticket,
     compact,
     consolidate,
+    instant,
     parse,
     prepare_matches,
     read,
     require,
+    sha,
+    unique,
     verified_records,
 )
 from elastic_store import ElasticStore
@@ -31,7 +38,7 @@ from siem_destination import (
     ElasticsearchDestination,
     read_destination,
 )
-from wasi_executor import load_executor
+from wasi_executor import parse_executor
 
 
 def validation(binary, catalogue, assessments, directory, timeout):
@@ -162,6 +169,52 @@ def persist(db, alert, report, previous):
     )
 
 
+MAX_FINDINGS = 4096
+MAX_NATIVE_BYTES = 8192
+MAX_ARRAY_BYTES = MAX_FINDINGS * (MAX_NATIVE_BYTES + 1) + 2
+JSON_WHITESPACE = re.compile(r"[ \t\n\r]*")
+
+
+class WorkflowAck(Contract):
+    format: Literal["alertr.workflow-ack/1"] = "alertr.workflow-ack/1"
+    handoff_id: Sha
+    findings_sha256: Sha
+    committed: int
+
+
+def native_objects(data):
+    """Decode each JSON object while retaining the exact UTF-8 text Lookout hashes."""
+    text = data.decode("utf-8").strip(" \t\r\n")
+    require(
+        text.startswith("[") and text.endswith("]"),
+        "expected a Detectr publication array",
+    )
+    decoder = json.JSONDecoder(object_pairs_hook=unique)
+    end = len(text) - 1
+    pos = JSON_WHITESPACE.match(text, 1).end()
+    count = 0
+    while pos < end:
+        require(
+            text[pos] == "{" and count < MAX_FINDINGS,
+            "invalid or oversized finding batch",
+        )
+        # Bound the parser's allocations even for a malformed oversized object.
+        window = text[pos : pos + MAX_NATIVE_BYTES]
+        value, chars = decoder.raw_decode(window)
+        body = window[:chars]
+        require(
+            len(body.encode("utf-8")) <= MAX_NATIVE_BYTES, "oversized native finding"
+        )
+        yield value, body
+        count += 1
+        pos = JSON_WHITESPACE.match(text, pos + chars).end()
+        if pos == end:
+            break
+        require(text.startswith(",", pos), "expected a JSON array separator")
+        pos = JSON_WHITESPACE.match(text, pos + 1).end()
+        require(pos < end, "expected a finding after array separator")
+
+
 def finding_ids(path):
     ids = parse(read(path))
     require(
@@ -213,7 +266,42 @@ class PostgresStore:
     def findings(self, tenant, ids):
         return pipelinr_findings(self.db, tenant, ids)
 
-    def persist(self, item, report, previous):
+    def recover_handoff(self, receipt, native):
+        row = self.db.execute(
+            "SELECT receipt FROM alertr.workflow_receipt WHERE handoff_id=%s",
+            (receipt["ack"]["handoff_id"],),
+        ).fetchone()
+        require(
+            row is None or row[0] == receipt,
+            "handoff identity already bound to different inputs",
+        )
+        return row is not None
+
+    def commit_handoff(self, receipt, items, report, previous, native):
+        job = receipt["ack"]["handoff_id"]
+        with self.transaction():
+            self.db.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s,73921))", (job,)
+            )
+            if self.recover_handoff(receipt, native):
+                return
+            revisions = {}
+            for item in items:
+                finding = item["event"]["id"]
+                self.persist(item, report, previous.get(finding), native[finding])
+                revisions[finding] = item["alertr"]["revision"]
+            self.db.execute(
+                "INSERT INTO alertr.workflow_receipt(handoff_id,receipt,revisions) "
+                "VALUES (%s,%s,%s)",
+                (job, Jsonb(receipt), Jsonb(revisions)),
+            )
+
+    def persist(self, item, report, previous, native_payload=None):
+        if native_payload is not None:
+            self.db.execute(
+                "SELECT lookout.project_detectr(%s, %s, %s)",
+                (item["tenant"], item["event"]["id"], native_payload),
+            )
         persist(self.db, item, report, previous)
 
 
@@ -245,29 +333,88 @@ def open_store(args):
         yield PostgresStore(db)
 
 
-def dispatch(store, args, binding):
+def dispatch(store, args, binding, *, binding_sha256=None):
+    native = {}
     with store.transaction():
         store.admitted(binding)
-        rows = (
-            store.findings(binding.tenant, finding_ids(args.pipelinr_findings))
-            if args.pipelinr_findings
-            else parse(read(args.findings))
-        )
+        if args.pipelinr_findings:
+            rows = store.findings(binding.tenant, finding_ids(args.pipelinr_findings))
     # Release the PostgreSQL read transaction before any provider invocation.
-    require(isinstance(rows, list), "expected a Detectr publication array")
-    findings = [Finding.model_validate(v) for v in rows]
+    if args.workflow_handoff:
+        data = read(args.findings, MAX_ARRAY_BYTES)
+        digest = sha(data)
+        findings = []
+        for value, payload in native_objects(data):
+            finding = Finding.model_validate(value)
+            findings.append(finding)
+            native[finding.publication_id] = payload
+    else:
+        if args.findings:
+            rows = parse(read(args.findings))
+        require(isinstance(rows, list), "expected a Detectr publication array")
+        findings = [Finding.model_validate(v) for v in rows]
     require(
-        len(findings) <= 4096
+        len(findings) <= MAX_FINDINGS
         and len({f.publication_id for f in findings}) == len(findings),
         "duplicate finding or batch limit exceeded",
     )
     match = prepare_matches(read(args.match_receipt))
     require(len(findings) == len(match[2]), "incomplete Detectr finding batch")
-    records = verified_records(binding, parse(read(args.raw_receipt)), read(args.raw))
-    executor = load_executor(args.foundation_executor)
-    ticket_rows = parse(read(args.tickets)) if executor and args.tickets else []
+    raw_receipt = read(args.raw_receipt)
+    raw = read(args.raw)
+    records = verified_records(binding, parse(raw_receipt), raw)
+    executor_data = (
+        read(args.foundation_executor, 8192) if args.foundation_executor else None
+    )
+    executor = parse_executor(executor_data) if executor_data is not None else None
+    ticket_data = (
+        read(args.tickets)
+        if args.tickets and (executor or args.workflow_handoff)
+        else None
+    )
+    ticket_rows = parse(ticket_data) if executor and ticket_data is not None else []
     require(isinstance(ticket_rows, list), "expected a candidate ticket array")
     tickets = [Ticket.model_validate(v) for v in ticket_rows]
+    predecessor_data = read(args.predecessors) if args.predecessors else None
+    previous = parse(predecessor_data) if predecessor_data is not None else {}
+    require(
+        isinstance(previous, dict)
+        and set(previous) <= {f.publication_id for f in findings}
+        and all(
+            isinstance(v, str) and re.fullmatch(r"[a-f0-9]{64}", v)
+            for v in previous.values()
+        ),
+        "invalid predecessor identity or revision",
+    )
+    if args.workflow_handoff:
+        ack = WorkflowAck(
+            handoff_id=args.handoff_id, findings_sha256=digest, committed=len(findings)
+        )
+        inputs = {
+            "binding": binding_sha256 or sha(compact(binding.model_dump(), sort=True)),
+            "cutoff": args.cutoff,
+            "match_receipt": match[0],
+            "raw": sha(raw),
+            "raw_receipt": sha(raw_receipt),
+            "executor": sha(executor_data) if executor_data is not None else None,
+            "tickets": sha(ticket_data) if ticket_data is not None else None,
+            "predecessors": sha(predecessor_data)
+            if predecessor_data is not None
+            else None,
+            "ecspect": str(args.ecspect) if args.ecspect else None,
+            "catalogue": str(args.catalogue) if args.catalogue else None,
+            "timeout": args.timeout,
+            "validation_timeout": args.validation_timeout,
+        }
+        receipt = {
+            "tenant": binding.tenant,
+            "site_id": binding.site_id,
+            "inputs_sha256": sha(compact(inputs, sort=True)),
+            "ack": ack.model_dump(),
+        }
+        with store.transaction():
+            if store.recover_handoff(receipt, native):
+                return ack
     items = [
         consolidate(
             f,
@@ -281,37 +428,30 @@ def dispatch(store, args, binding):
         )
         for f in findings
     ]
-    if items:
-        previous = parse(read(args.predecessors)) if args.predecessors else {}
-        require(
-            isinstance(previous, dict)
-            and set(previous) <= {a["event"]["id"] for a in items}
-            and all(
-                isinstance(v, str) and re.fullmatch(r"[a-f0-9]{64}", v)
-                for v in previous.values()
-            ),
-            "invalid predecessor identity or revision",
-        )
+    report = {
+        "scope": "detectr-v1-source-and-custody",
+        "native_catalogue_checked": False,
+    }
+    if items and args.ecspect:
         report = {
-            "scope": "detectr-v1-source-and-custody",
-            "native_catalogue_checked": False,
+            "scope": "complete-alert",
+            "native_catalogue_checked": True,
+            "native": validation(
+                args.ecspect,
+                args.catalogue,
+                items,
+                args.scratch,
+                args.validation_timeout,
+            ),
         }
-        if args.ecspect:
-            report = {
-                "scope": "complete-alert",
-                "native_catalogue_checked": True,
-                "native": validation(
-                    args.ecspect,
-                    args.catalogue,
-                    items,
-                    args.scratch,
-                    args.validation_timeout,
-                ),
-            }
 
-        with store.transaction():
-            for item in sorted(items, key=lambda a: a["event"]["id"]):
-                store.persist(item, report, previous.get(item["event"]["id"]))
+    ordered = sorted(items, key=lambda a: a["event"]["id"])
+    if args.workflow_handoff:
+        store.commit_handoff(receipt, ordered, report, previous, native)
+        return ack
+    with store.transaction():
+        for item in ordered:
+            store.persist(item, report, previous.get(item["event"]["id"]))
     return items
 
 
@@ -333,6 +473,12 @@ def main():
         "--binding", type=Path, required=True
     )
     run = subs.add_parser("process")
+    run.add_argument(
+        "--workflow-handoff",
+        action="store_true",
+        help="commit native workflow findings and return one acknowledgment",
+    )
+    run.add_argument("--handoff-id", help="Pipelinr workflow job SHA-256")
     for name in (
         "binding",
         "match-receipt",
@@ -378,11 +524,27 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.operation == "process":
+            if args.workflow_handoff:
+                instant(args.cutoff)
+                require(
+                    args.findings and not args.pg_service,
+                    "workflow handoff requires --findings and a SIEM destination",
+                )
+                require(
+                    re.fullmatch(r"[a-f0-9]{64}", args.handoff_id or ""),
+                    "invalid workflow handoff ID",
+                )
+            else:
+                require(
+                    args.handoff_id is None, "--handoff-id requires --workflow-handoff"
+                )
         with open_store(args) as store:
             if args.operation == "init":
                 store.init()
                 return
-            binding = Binding.model_validate(parse(read(args.binding)))
+            binding_data = read(args.binding)
+            binding = Binding.model_validate(parse(binding_data))
             if args.operation == "register-binding":
                 store.register(binding)
                 return
@@ -395,9 +557,12 @@ def main():
                 or all((args.ecspect, args.catalogue, args.scratch)),
                 "native validation requires --ecspect, --catalogue and --scratch",
             )
-            items = dispatch(store, args, binding)
-        for item in items:
-            print(compact(item).decode())
+            result = dispatch(store, args, binding, binding_sha256=sha(binding_data))
+        if isinstance(result, WorkflowAck):
+            print(result.model_dump_json())
+        else:
+            for item in result:
+                print(compact(item).decode())
     except (
         OSError,
         subprocess.SubprocessError,
@@ -406,6 +571,7 @@ def main():
         ValueError,
         KeyError,
         TypeError,
+        RecursionError,
     ) as exc:
         # Drivers and parsers can include connection details or input data in their errors.
         reason = str(exc) if type(exc) is ValueError else type(exc).__name__

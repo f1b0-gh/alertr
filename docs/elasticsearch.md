@@ -1,10 +1,10 @@
 # Elasticsearch as the deployment SIEM
 
-Set `destination` to `elasticsearch` in the same deployment file used by Pipelinr. Run `dispatch.py init`, `register-binding` and `process`. This path reads and writes Elasticsearch directly and works with PostgreSQL offline. [Global configuration and commands](first-processing.md#choose-the-deployment-siem)
+Set `destination` to `elasticsearch` in Alertr’s destination file. Pipelinr invokes Alertr with Detectr’s finding artifact. Alertr publishes directly to Elasticsearch and returns its completion receipt to Pipelinr. [Deployment configuration](first-processing.md#choose-the-deployment-siem)
 
-For a custody index named `pipelinr-alerts`, configure the Elastic Security rule or data view to read `pipelinr-alerts-alertr`. This index contains the complete ECSpect alert as `_source`, with `event.kind: alert`, the native finding ID, tenant and site. A search refresh makes a newly indexed alert visible. Pipelinr's custody index retains the immutable producer envelopes. Restrict SIEM search to the canonical index to avoid counting custody or revision records as alerts.
+For `"index":"security"`, configure the Elastic Security rule or data view to read `security-alertr`. This index contains the complete ECSpect alert as stored `_source`, with `event.kind: alert`, the native finding ID, tenant and site. A search refresh makes a newly indexed alert visible. The handoff reads the original files from Detectr; provisioning this workflow requires only Alertr’s indices.
 
-Alertr stores its per-finding head and previous revisions in `pipelinr-alerts-alertr-state` and trusted assignments in `pipelinr-alerts-alertr-bindings`. Keep these indices and the canonical index together across retention, backup and restore. Provisioning needs index creation and mapping inspection. Grant the trusted acquisition importer write access to bindings. The processor needs to read bindings and custody, inspect its indices, and read and write state and canonical alerts. A retry reconciles the searchable alert with the committed head after an interrupted write.
+Alertr stores revision history in `security-alertr-state` and trusted assignments in `security-alertr-bindings`. Keep both together with the canonical index across retention, backup and restore. Provisioning needs index creation and mapping inspection. Grant the trusted acquisition importer write access to bindings. The processor needs to read bindings, inspect its indices, and read and write state and canonical alerts. A retry reconciles the searchable alert with the committed head after an interrupted write.
 
 ## What Elasticsearch indexes
 
@@ -32,7 +32,7 @@ uv run --locked --no-env-file python elastic_sink.py \
 
 Each document write uses the PostgreSQL generation as a strict external version. A repeat run counts identical content at the same generation as `replayed`, a head already overtaken by a higher generation as `stale`, and successful writes as `indexed`. Different content at the same generation fails the run. If a run stops partway through, rerun the same command. Search observes successful writes after the index refresh. [Elasticsearch external versioning](https://www.elastic.co/docs/api/elasticsearch/operation/operation-index)
 
-To query alert documents, send the following body to `POST /pipelinr-alerts-alertr/_search` for the direct deployment or to the index configured for the mirror. The mapped keyword fields support exact tenant, site and event-kind filters. The original arrays and evidence remain available in each hit’s `_source`.
+To query alert documents, send the following body to `POST /security-alertr/_search` for the direct deployment or to the index configured for the mirror. The mapped keyword fields support exact tenant, site and event-kind filters. The original arrays and evidence remain available in each hit’s `_source`.
 
 ```json
 {"query":{"bool":{"filter":[{"term":{"tenant":"acme"}},{"term":{"site.id":"north"}},{"term":{"event.kind":"alert"}}]}}}

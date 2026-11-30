@@ -1,4 +1,4 @@
-"""The deployment-wide destination configuration shared with pipelinr-alerts."""
+"""Alertr destination profile for canonical SIEM publication."""
 
 import os
 import stat
@@ -11,7 +11,7 @@ from pydantic import Field, SecretStr, TypeAdapter, model_validator
 from assess import Contract, parse
 from elastic_sink import ClientConfig
 
-DEFAULT_DESTINATION = Path("/etc/pipelinr/alerts.json")
+DEFAULT_DESTINATION = Path("/etc/alertr/alerts.json")
 
 
 class DeliveryLimits(Contract):

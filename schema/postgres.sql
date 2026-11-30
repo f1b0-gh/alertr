@@ -33,6 +33,13 @@ CREATE TABLE IF NOT EXISTS alertr.alert_head (
     FOREIGN KEY (tenant, site_id, finding_id, revision)
         REFERENCES alertr.alert (tenant, site_id, finding_id, revision)
 );
+CREATE TABLE IF NOT EXISTS alertr.workflow_receipt (
+    handoff_id text PRIMARY KEY,
+    receipt jsonb NOT NULL,
+    revisions jsonb NOT NULL,
+    CHECK (receipt#>>'{ack,handoff_id}' IS NOT DISTINCT FROM handoff_id),
+    CHECK (jsonb_typeof(revisions) = 'object')
+);
 CREATE OR REPLACE VIEW alertr.current_alert AS
     SELECT a.* FROM alertr.alert a JOIN alertr.alert_head h
         USING (tenant, site_id, finding_id, revision);

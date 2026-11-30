@@ -1,8 +1,8 @@
 # Alertr
 
-Alertr prepares Detectr findings for investigation. Pipelinr and Alertr share a deployment-wide SIEM destination in `/etc/pipelinr/alerts.json`. Select **PostgreSQL** for Lookout or **Elasticsearch** for Elastic Security. Each deployment stores the same canonical ECSpect alert, including the original Detectr ID, the ingest-bound site and verified evidence. [Configure the SIEM and process a delivery](docs/first-processing.md#choose-the-deployment-siem)
+Pipelinr runs Detectr and hands its native findings to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. Pipelinr tracks the workflow through the acknowledgment Alertr returns after publication. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
 
-The first processor accepts a native Detectr publication file or reads the exact finding IDs from Pipelinr custody in the selected backend. Alertr consolidates the alert before publishing it. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
+The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned at ingest, and the source evidence. Each component owns the data it produces. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
 
 At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
 
