@@ -1,6 +1,6 @@
 # The canonical alert
 
-Pipelinr orchestrates the workflow. Detectr matches events and emits native findings. Alertr checks the findings against the ingest-bound raw evidence, runs enabled capabilities and publishes the consolidated alerts. Only Alertr opens a connection to the selected SIEM. Pipelinr verifies acknowledgments and retains the references needed to recover an interrupted job. [Example canonical alert](../qualification/alert-example.json) · [End-to-end qualification](../qualification/test_workflow_delivery.py)
+Pipelinr orchestrates the workflow. Detectr matches events and emits native findings. Alertr checks the findings against the ingest-bound raw evidence, runs enabled capabilities and publishes the consolidated alerts. Only Alertr opens a connection to the selected SIEM. Pipelinr verifies acknowledgments and retains the references needed to recover an interrupted job. [Example canonical alert](../qualification/alert-example.json) · [End-to-end qualification](../qualification/workflow-delivery-result.json)
 
 ## Object and identity
 

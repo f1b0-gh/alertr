@@ -36,6 +36,8 @@ from test_siem_destination import (
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = "00000000-0000-0000-0000-000000000020"
 INDEX = "workflow-scenar"
+# Byte thresholds use available capacity on the disposable node's data volume.
+WATERMARKS = {"low": "5gb", "high": "3gb", "flood_stage": "1gb"}
 # These are the only path/connection events collected. strace never records file contents.
 TRACE_EVENTS = "execve,execveat,open,openat,openat2,connect"
 
@@ -554,7 +556,7 @@ def qualify(args):
         "pipelinr_binary_sha256": args.pipelinr,
         "alertr_dispatch_sha256": args.alertr / "dispatch.py",
         "alertr_elastic_store_sha256": args.alertr / "elastic_store.py",
-        "runner_sha256": Path(__file__),
+        "measurement_runner_sha256": Path(__file__),
     }
     source_hashes = {k: sha(path.read_bytes()) for k, path in code.items()}
     reference = load(ROOT / "qualification/native-result.json")
@@ -599,6 +601,11 @@ def qualify(args):
         )
         docker("stop", pg_cid)
         postgres_unreachable(pg, pg_cid)
+        allocation_options = []
+        for level, value in WATERMARKS.items():
+            allocation_options.extend(
+                ["-e", f"cluster.routing.allocation.disk.watermark.{level}={value}"]
+            )
         _, esport = service(
             stack,
             tag + "-es",
@@ -609,6 +616,7 @@ def qualify(args):
                 "discovery.type=single-node",
                 "-e",
                 "xpack.security.enabled=false",
+                *allocation_options,
                 "-e",
                 "ES_JAVA_OPTS=-Xms512m -Xmx512m -XX:ActiveProcessorCount=2",
             ],
@@ -653,6 +661,7 @@ def qualify(args):
     )
     result = {
         **source_hashes,
+        "distributed_harness_sha256": source_hashes["measurement_runner_sha256"],
         "qualification": revision(ROOT),
         "alertr": revision(args.alertr),
         "pipelinr": revision(args.workflow),
@@ -688,6 +697,8 @@ def qualify(args):
         },
         "elasticsearch": {
             "version": esver,
+            "fixture_disk_watermarks": WATERMARKS,
+            "fixture_watermarks_applied": "Docker container startup",
             "acknowledged_handoffs_checked": 2,
             "authentication": "disabled on isolated loopback destination",
             "first_delivery_trace": es_trace,

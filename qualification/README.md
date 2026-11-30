@@ -1,6 +1,8 @@
 # Verify the Pipelinr-managed workflow
 
-The `detectr-alertr` qualification uses all four records in the Scenar office batch described below. Pipelinr verifies the native match receipt and publication artifact. Only Alertr opens the destination profile and connects to the selected SIEM. The control checks which process performs each operation with a syscall trace. It exercises a lost acknowledgment after commit and a receipt from a different job, along with exact retries, successor revisions and tenant/site isolation. [Workflow harness](test_workflow_delivery.py)
+The `detectr-alertr` qualification processed all four records in the Scenar office batch described below. Two Windows service installations matched. The full canonical alerts retrieved from PostgreSQL 19.0 and Elasticsearch 9.5.6 matched at both revisions. A syscall trace identified Alertr as the only process that opened the destination profile and connected to the selected SIEM. PostgreSQL was stopped during the Elasticsearch run. [Recorded results](workflow-delivery-result.json) · [Qualification harness](test_workflow_delivery.py)
+
+Each destination retained two completed handoffs. Pipelinr kept a job pending after a lost acknowledgment and after a receipt from a different job. A retry recovered the original revisions. Queries for an unrelated tenant and an unregistered site returned zero alerts. The Elasticsearch fixture used an isolated loopback endpoint with authentication disabled. The trace measures process access during delivery.
 
 Use named Jujutsu workspaces, the pinned native Detectr binary, its fixtures, the Pipelinr binary, and Lookout's migrations. Run on a host with Docker and `strace`. The harness creates disposable PostgreSQL 19 and Elasticsearch 9.5.6 services on loopback ports. Set `new_private_directory` to a new private run directory outside version control.
 
