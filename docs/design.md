@@ -1,34 +1,42 @@
-# Watchr design
+# Alertr design
 
 **Status:** proposed architecture. The first capability has been evaluated on synthetic data. This repository currently contains its design and evaluated prompt.
 
 ## Place in the investigation workflow
 
-Detectr produces a finding and its evidence references. Watchr takes that finding, the decision time, and context the tenant is permitted to read. Capabilities return their results to Watchr. A deterministic consolidation step uses those results to build one analyst-facing assessment. A publisher delivers the assessment to PostgreSQL, and Lookout reads it alongside the original finding.
+Detectr produces findings and their evidence references. Alertr manages those findings and prepares investigations for Lookout. It uses the finding, the decision time, and context the investigating team may read. Its capabilities return evidence and proposed decisions. Alertr consolidates them before dispatching the results to PostgreSQL, where Lookout can read them alongside the original findings.
 
-Watchr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
+Alertr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
 
 ### Site identity at ingest
 
-Before accepting an event, ingest must bind it to exactly one site within its tenant using trusted source metadata, such as an authenticated collection route assigned to that site. Ingest rejects the event if the binding is missing, ambiguous or conflicts with the trusted source assignment. A hostname, IP address or site label in the event payload cannot establish or override that binding.
+Within the tenant's configured S3 endpoint, Pipelinr must assign `site.id` by exact lookup of the incoming bucket in a static, operator-managed map. The acquisition reads the bucket from the S3 request it actually makes. One collector may read several buckets, and identical keys and bytes can arrive from different sites. A bucket with no assignment or conflicting assignments fails admission. Event fields cannot override the assigned site. [Bucket identity and replay qualification](raw-bucket-site.md)
 
-The accepted event retains its tenant, site and binding provenance. Detectr carries that binding into each finding. Watchr validates the finding against its ingest binding before starting triage and rejects a delivery with a missing or mismatched binding. Replay uses the binding recorded when the event was accepted, even if the collector has since moved to another site.
+Retain the tenant, endpoint, bucket, object key and immutable object version, the mapping revision, the assigned `site.id` and the raw receipt. Detectr must carry that binding into its finding. Alertr checks the delivered finding against the retained binding before triage. A replay uses the original site even after a bucket is reassigned. A new object version uses the mapping in force when it is accepted.
+
+## Preparing investigations
+
+- **Group alerts into cases.** Link findings within one site when the evidence identifies the same operation. Keep the original findings and the reason for each link.
+- **Select the top k for review.** From the site's eligible open alerts or cases, return up to the requested review budget with a reason for their order. Evaluate this separately from retrieving the top k similar earlier cases.
+- **Close a false positive.** Record which rule assertion the evidence disproves, the affected finding, and the analyst or approved policy responsible for closure. A correctly detected but authorized action can have a benign disposition. Qualify automated closure separately and measure genuine detections closed in error. Keep closures auditable and reversible.
 
 ## Several capabilities can process one finding
 
-For each finding, Watchr selects the enabled, validated capabilities whose input requirements the finding satisfies. A capability declares the question it answers, the finding types and evidence it accepts, the result it produces, and the provider versions covered by its evaluation. Validation makes a capability eligible for use. The deployment chooses which eligible capabilities to enable.
+For each finding, Alertr selects the enabled, validated capabilities whose input requirements the finding satisfies. A capability declares the question it answers, the finding types and evidence it accepts, the result it produces, and the provider versions covered by its evaluation. Validation makes a capability eligible for use. The deployment chooses which eligible capabilities to enable.
 
 For example, a service installation could receive a possible change ticket and, once a separate retrieval capability qualifies, a list of similar earlier investigations. Both can run against the original finding. A later queue-ranking capability could consume their results if it explicitly declares and has been validated with those inputs. Its behavior when a dependency is missing must be part of that evaluation.
 
-Each result carries the tenant, ingest-bound site, finding reference, run identity, capability and version, provider and revision, evidence cutoff, outcome, and source references. Watchr collects these results internally. If ticket retrieval is unavailable, an independent earlier-case lookup can still produce its answer.
+Each result carries the tenant, ingest-bound site, finding reference, run identity, capability and version, provider and revision, evidence cutoff, outcome, and source references. Alertr collects these results internally. If ticket retrieval is unavailable, an independent earlier-case lookup can still produce its answer.
 
-Adding a validated capability adds a new processing step and result type. Admitting another provider for the same question keeps the existing capability and result contract. This lets Watchr grow both ways without making every alert pass through a fixed chain of models.
+Adding a validated capability adds a new processing step and result type. Admitting another provider for the same question keeps the existing capability and result contract. This lets Alertr grow both ways without making every alert pass through a fixed chain of models.
 
 ## Consolidation and publication
 
+Capabilities return results to Alertr. After consolidation, a single publisher dispatches the applicable revisions to PostgreSQL. Each finding has its assessment. Case membership references its contributing findings, a ranked list records its site, cutoff and review budget, and a closure references the finding and evidence behind the decision. Lookout reads the committed results. Related changes that must be visible together belong in the same transaction, and retrying a dispatch must preserve the original revisions.
+
 1. **Close the run.** At the start, record the tenant, ingest-bound site, original Detectr finding publication, evidence cutoff, selected capabilities and consolidation policy version. Consolidate when all selected capabilities finish or the run reaches its deadline. Abstention is a completed answer. Failed, invalid or timed-out capabilities make the assessment partial, and their names and outcomes travel with it. If no capability applies, record that explicitly.
 2. **Reconcile the evidence.** Accept results bound to this run and finding. Group claims by the question and operation they concern. When several capabilities cite the same observation, show it once and retain every contributing reference. Keep verified facts, candidate links and unresolved questions distinguishable. If applicable trusted sources disagree, surface the conflict with both references and leave the question unresolved. Agreement among models cannot verify a fact. Include a review priority only when a qualified ranking capability or an explicit triage rule supplies it, with its rationale.
-3. **Publish one assessment revision.** The publisher is Watchr's single delivery path to PostgreSQL. The assessment binds its revision, predecessor, tenant, site, finding publication and cutoff to the consolidated claims, capability outcomes and supporting references. The proposed store contract checks the tenant and site against the original finding's ingest binding, then records the revision and advances the current assessment atomically. Retrying identical content for the same revision is idempotent. Conflicting content for that revision is rejected. Advance the current assessment only when its revision matches the proposed predecessor. A competing update must reconcile with the current revision before publishing its successor. Lookout reads the current revision as a unit and can trace individual claims back to their contributors.
+3. **Publish one assessment revision.** The publisher is Alertr's single delivery path to PostgreSQL. The assessment binds its revision, predecessor, tenant, site, finding publication and cutoff to the consolidated claims, capability outcomes and supporting references. The proposed store contract checks the tenant and site against the original finding's ingest binding, then records the revision and advances the current assessment atomically. Retrying identical content for the same revision is idempotent. Conflicting content for that revision is rejected. Advance the current assessment only when its revision matches the proposed predecessor. A competing update must reconcile with the current revision before publishing its successor. Lookout reads the current revision as a unit and can trace individual claims back to their contributors.
 
 A late result can produce a new consolidated revision that incorporates the other applicable results. Evidence that became available after the original cutoff belongs to a later assessment with its own cutoff. Record what the earlier revision showed so an investigation can reconstruct what was known at the time.
 
@@ -40,7 +48,7 @@ Each case belongs to one tenant and one site. Use the finding's ingest-bound ten
 
 Within that scope, require evidence linking each finding to the operation under investigation. Record the finding reference and the evidence for its membership. During consolidation, check every member against the case's tenant and site. The PostgreSQL publisher must enforce the same check when it writes a membership revision, including on replay.
 
-The Scenar qualification test should run two sites under one tenant with overlapping timestamps and reused host and work-order identifiers. Exercise missing, ambiguous and conflicting site assignments at ingest and verify that rejection produces zero Watchr runs. For accepted events, require zero cross-site memberships, including on replay after a collector reassignment. Verify that findings for one witnessed operation at one site group together and concurrent unrelated jobs stay separate.
+The Scenar qualification test should run two sites under one tenant with overlapping timestamps and reused host and work-order identifiers. Exercise missing, ambiguous and conflicting site assignments at ingest and verify that rejection produces zero Alertr runs. For accepted events, require zero cross-site memberships, including on replay after a bucket reassignment. Verify that findings for one witnessed operation at one site group together and concurrent unrelated jobs stay separate.
 
 ## First capability — originating change ticket
 
@@ -65,4 +73,4 @@ The first comparison used exact matching and BM25. Standalone Instruct recovered
 
 ## First integration decisions
 
-Lookout already identifies a Detectr finding by the pair `(tenant, publication_id)` in `lookout.detectr_finding`. Keep that key and carry the ingest-bound site alongside it so the store can verify each assessment's scope. Before adopting a production interface, identify the ticket source and its versioned references, the decision-time access rules, and any independent work-order binding. Those choices determine which evidence Watchr can return and which statements Lookout can display. The model name belongs in result provenance, so changing providers does not rename the capability.
+Lookout already identifies a Detectr finding by the pair `(tenant, publication_id)` in `lookout.detectr_finding`. Keep that key and carry the ingest-bound site alongside it so the store can verify each assessment's scope. Before adopting a production interface, identify the ticket source and its versioned references, the decision-time access rules, and any independent work-order binding. Those choices determine which evidence Alertr can return and which statements Lookout can display. The model name belongs in result provenance, so changing providers does not rename the capability.
