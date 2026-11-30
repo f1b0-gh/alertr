@@ -4,7 +4,7 @@
 
 ## Place in the investigation workflow
 
-Detectr produces a finding and its evidence references. Watchr takes that finding, the decision time, and context the tenant is permitted to read. Its output is a collection of capability results attached to the finding. Lookout can display each result alongside the original observations so the analyst can inspect the evidence and decide what to investigate.
+Detectr produces a finding and its evidence references. Watchr takes that finding, the decision time, and context the tenant is permitted to read. Capabilities return their results to Watchr. A deterministic consolidation step uses those results to build one analyst-facing assessment. A publisher delivers the assessment to PostgreSQL, and Lookout reads it alongside the original finding.
 
 Watchr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
 
@@ -14,9 +14,19 @@ For each finding, Watchr selects the enabled, validated capabilities whose input
 
 For example, a service installation could receive a possible change ticket and, once a separate retrieval capability qualifies, a list of similar earlier investigations. Both can run against the original finding. A later queue-ranking capability could consume their results if it explicitly declares and has been validated with those inputs. Its behavior when a dependency is missing must be part of that evaluation.
 
-Each result carries the finding reference, capability and version, provider and revision, evidence cutoff, outcome, and source references. Results are attributable independently. Retrying ticket retrieval should update that capability's result idempotently while preserving other capabilities' results. If ticket retrieval is unavailable, an independent earlier-case lookup can still produce its answer.
+Each result carries the tenant and finding reference, run identity, capability and version, provider and revision, evidence cutoff, outcome, and source references. Watchr collects these results internally. If ticket retrieval is unavailable, an independent earlier-case lookup can still produce its answer.
 
 Adding a validated capability adds a new processing step and result type. Admitting another provider for the same question keeps the existing capability and result contract. This lets Watchr grow both ways without making every alert pass through a fixed chain of models.
+
+## Consolidation and publication
+
+1. **Close the run.** At the start, record the tenant, original Detectr finding publication, evidence cutoff, selected capabilities and consolidation policy version. Consolidate when all selected capabilities finish or the run reaches its deadline. Abstention is a completed answer. Failed, invalid or timed-out capabilities make the assessment partial, and their names and outcomes travel with it. If no capability applies, record that explicitly.
+2. **Reconcile the evidence.** Accept results bound to this run and finding. Group claims by the question and operation they concern. When several capabilities cite the same observation, show it once and retain every contributing reference. Keep verified facts, candidate links and unresolved questions distinguishable. If applicable trusted sources disagree, surface the conflict with both references and leave the question unresolved. Agreement among models cannot verify a fact. Include a review priority only when a qualified ranking capability or an explicit triage rule supplies it, with its rationale.
+3. **Publish one assessment revision.** The publisher is Watchr's single delivery path to PostgreSQL. The assessment binds its revision, predecessor, tenant, finding publication and cutoff to the consolidated claims, capability outcomes and supporting references. The proposed store contract checks the delivery tenant and original finding, then records the revision and advances the current assessment atomically. Retrying identical content for the same revision is idempotent. Conflicting content for that revision is rejected. Advance the current assessment only when its revision matches the proposed predecessor. A competing update must reconcile with the current revision before publishing its successor. Lookout reads the current revision as a unit and can trace individual claims back to their contributors.
+
+A late result can produce a new consolidated revision that incorporates the other applicable results. Evidence that became available after the original cutoff belongs to a later assessment with its own cutoff. Record what the earlier revision showed so an investigation can reconstruct what was known at the time.
+
+For example, execution telemetry might verify that a service ran, the ticket provider might quote a plausible work order, and the earlier-case search might time out. Lookout would receive a single partial assessment showing **Execution verified**, **Possible related change** with the ticket and passage, and **Authorization unresolved**. The assessment also identifies the unavailable earlier-case search. The ticket suggestion alone changes neither the authorization state nor the review priority.
 
 ## First capability — originating change ticket
 
@@ -25,7 +35,7 @@ When a Windows service installation is observed, the question is which change ti
 1. **Prepare the candidates.** Select ticket text available to the tenant by the decision time. Bind the finding and each candidate to a stable source reference and revision. Include the observed host, service, executable, event time and any independently sourced deployment context. Retain the origin of that context. The synthetic trial used four candidates and one selected-ticket verification per alert.
 2. **Ask for a nomination.** The initial provider is Foundation-Sec-1.1-8B-Instruct, running on the GPU. It receives the alert and locally scoped candidate labels and text. The prompt asks for one label and a contiguous quotation, or an explicit abstention. The caller supplies the candidate set and performs source lookups. [Evaluated prompt](../capabilities/change-ticket/prompt.txt)
 3. **Check the response.** Resolve the label against the candidates actually supplied. Check the quote against that exact ticket revision. A valid quotation can support a *possible link*. Its presence alone cannot establish that the quoted job produced this installation. Preserve an explicit abstention separately from a malformed response, an unverifiable quote or an unavailable provider.
-4. **Present the evidence.** For an accepted suggestion, Lookout could show **Possible related change**, the ticket reference and the quoted passage. Record the finding reference, ticket revision, provider and model revision, prompt version, and checks performed. Leave the original finding intact. A missing suggestion leaves the alert available for review.
+4. **Return the suggestion to consolidation.** Supply the finding reference, ticket revision, quoted passage, provider and model revision, prompt version, and checks performed. The consolidated assessment can then show **Possible related change** in Lookout. A missing suggestion leaves the alert available for review.
 
 ### What can establish authorization
 
@@ -41,4 +51,4 @@ The first comparison used exact matching and BM25. Standalone Instruct recovered
 
 ## First integration decisions
 
-Before adopting a production interface, identify the ticket source and its versioned references, the decision-time access rules, and any independent work-order binding. Those choices determine which evidence Watchr can return and which statements Lookout can display. The model name belongs in result provenance, so changing providers does not rename the capability.
+Lookout already identifies a Detectr finding by the pair `(tenant, publication_id)` in `lookout.detectr_finding`. Use that binding when designing the PostgreSQL projection for Watchr assessments. Before adopting a production interface, identify the ticket source and its versioned references, the decision-time access rules, and any independent work-order binding. Those choices determine which evidence Watchr can return and which statements Lookout can display. The model name belongs in result provenance, so changing providers does not rename the capability.

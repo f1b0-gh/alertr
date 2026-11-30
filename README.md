@@ -1,6 +1,6 @@
 # Watchr
 
-Watchr is the automated triage layer between a Detectr finding and a human investigation in Lookout. A finding can run through several enabled capabilities. Each answers one investigation question using deterministic checks, a model, or both. As new capabilities pass evaluation, they can contribute their own results alongside the existing ones. The analyst should be able to trace each answer to the evidence and see which questions remain open.
+Watchr is the automated triage layer between a Detectr finding and a human investigation in Lookout. Several validated capabilities can examine the same finding. Watchr consolidates their results into **one versioned triage assessment per tenant and finding** before publishing it to PostgreSQL. Lookout reads that assessment to show what is verified, what is suggested, and what still needs investigation. Each statement retains its evidence and provenance. [How consolidation and publication work](docs/design.md#consolidation-and-publication)
 
 **Project stage:** repository and design. [Read the Watchr design](docs/design.md)
 
