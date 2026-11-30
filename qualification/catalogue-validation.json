@@ -1,0 +1,188 @@
+{
+  "workspace": "canonical-detectr-alert",
+  "source_revision": "3701162536d168554d80d4fce2b4601095106bd8",
+  "command": [
+    "ecspect",
+    "check-data",
+    "<prepared-catalogue>",
+    "release",
+    "datasets/detect/native_matches",
+    "sigma_match",
+    "<probes.ndjson>"
+  ],
+  "manifest_entries": 1230,
+  "catalogue_scope": "Complete ECSpect-next candidate catalogue with the original Detectr adapter.",
+  "report_sha256": "ce6373a5bbd97b96e921c3d917fbfd77a6c9cca288d84338e7455f5f1f5b3741",
+  "schema_scope": "Native dataset structural validation. Application validation owns Alertr investigation fields.",
+  "prior_narrow_catalogue_failure": {
+    "missing_declaration": "objects/extensions/api_metadata",
+    "relation": "api_request_data",
+    "missing_field": "ecspect.target.api.request_data_json",
+    "declared_type": "wildcard",
+    "declared_cardinality": "scalar",
+    "source": "catalogue/objects/extensions/api_metadata/main.ncl",
+    "diagnostic": "declared compatible primitive leaf without an object body or variant required"
+  },
+  "exit_code": 1,
+  "sha256": {
+    "native_cli": "af59e4bdd6071f0b46cb449178fcd9e607b701943fe80c436e60eee097bc30a1",
+    "upstream_manifest": "22c2a4b17e80959c36e382b249030abfcd2abd94f3c998de2574f49bd119f0a9",
+    "installed_manifest": "ae8058a7b45513dc1fbeecb468e22ec4ff5262b296fa5a66632cb1260798f795",
+    "detectr_adapter": "20d40c6f3443b45caece78cf4ad637f7339f876167e8175e2d1e535ea109dec6",
+    "evaluated_detection_inspect": "f683196c6eeee6e16dd9d31ebfeafef3dd69bc6fd0ebe2a563dd80366d246352",
+    "probes_ndjson": "b53597ad05edad3a8a2a163ca867da4ff07cf72178d00109a29a37bc174f066c",
+    "canonical_ndjson": "f16a0b749723569dcabcf6684530e74c704e4fddc064fa2ce981212387590ad0",
+    "unavailable_canonical_ndjson": "8999cf9feb4a32b911f42fa4fe2269da58eb8660c1817800ccc1a6871b4673e5",
+    "detectr_publications": "e76c1626801772e63a6ab5fad548675d342c53b45021281babf538a601a70a73",
+    "manifest_bytes_for_this_run": "ae8058a7b45513dc1fbeecb468e22ec4ff5262b296fa5a66632cb1260798f795"
+  },
+  "catalogue_fingerprint": "bf96d6d22877b478179a2919ad341f4bcaec08a0cce4b89114c02c5b8fdfea2d",
+  "ecspect_class": "detection",
+  "ecspect_activity": "alert",
+  "ecspect_profiles": [
+    "response/detection_rule"
+  ],
+  "summary": {
+    "accepted": 6,
+    "complete": true,
+    "configuration": {
+      "evaluated_sha256": "2c62cf0a7a3b9000944736ecf870da5c5f809f9ee932bcba974c746beabd477f",
+      "id": "datasets/detect/native_matches",
+      "module": "datasets/detect/native_matches.ncl"
+    },
+    "dataset": "detectr.matches",
+    "examined": 10,
+    "kind": "summary",
+    "refused": 4,
+    "release": {
+      "evaluated_sha256": "6904de9511c5268e4ad2b343ad929a6f9cf852dcb93dca2c8303687dc7ef9da9",
+      "id": "release",
+      "module": "release/main.ncl"
+    },
+    "selection": "sigma_match",
+    "semantics": "not_evaluated",
+    "source_fingerprint": "1b10f9b01a9bac96e0f8765aacf37c19c1f6b0ef1311b2e37a19500fa76b54c5"
+  },
+  "cases": [
+    {
+      "name": "detectr_base_1",
+      "input_sha256": "d8fd94c8bacb1706f323eb4f346af458f9a7a372f4000cba9333935de5c6832f",
+      "accepted": true,
+      "diagnostics": []
+    },
+    {
+      "name": "detectr_base_2",
+      "input_sha256": "85ece83b16241edafdb9d759295b6b01070db28d97d10ac4de7c14b0f9d24a22",
+      "accepted": true,
+      "diagnostics": []
+    },
+    {
+      "name": "canonical_alert_1",
+      "input_sha256": "28a6521474ee1f2a44be8bfcc94579a5cd7212e7aa4cf5cd63c674dc03c2f22f",
+      "accepted": true,
+      "diagnostics": []
+    },
+    {
+      "name": "canonical_alert_2",
+      "input_sha256": "2bd4fa72cde369d437e399367a51a08ddb2414966133ea60fb04afe274f0f12e",
+      "accepted": true,
+      "diagnostics": []
+    },
+    {
+      "name": "canonical_alert_wrong_category",
+      "input_sha256": "00911d89cba21e5d9578ebfcade1ab84e0c113c913040829808c522024552def",
+      "accepted": false,
+      "diagnostics": [
+        {
+          "diagnostic": {
+            "code": "contains_any",
+            "message": "collection has no required value",
+            "path": "/event/category"
+          },
+          "source": {
+            "evaluated_sha256": "86364b69663e720dbdd707f722965c0babc7df775a8aea6e5c0b4bfc11e1c55f",
+            "id": "events/response/detection",
+            "module": "events/response/detection/main.ncl"
+          }
+        }
+      ]
+    },
+    {
+      "name": "canonical_alert_numeric_host_name",
+      "input_sha256": "9dca55013a3b1953728a8d9026b1ca58a8fecb22b90a6c399bfb6bb1d55905d8",
+      "accepted": false,
+      "diagnostics": [
+        {
+          "diagnostic": {
+            "code": "native_type",
+            "message": "value outside native ECS type/domain",
+            "path": "/host/name"
+          },
+          "source": {
+            "evaluated_sha256": "86364b69663e720dbdd707f722965c0babc7df775a8aea6e5c0b4bfc11e1c55f",
+            "id": "events/response/detection",
+            "module": "events/response/detection/main.ncl"
+          }
+        }
+      ]
+    },
+    {
+      "name": "canonical_alert_wrong_dataset",
+      "input_sha256": "8ae34f251ba498d13a2b02ac1c9cbfdb9c62238c2fe907d5b2eab6605c2a75b0",
+      "accepted": false,
+      "diagnostics": [
+        {
+          "diagnostic": {
+            "code": "dataset",
+            "message": "exact configured dataset is required",
+            "path": "/event/dataset"
+          },
+          "source": {
+            "evaluated_sha256": "2c62cf0a7a3b9000944736ecf870da5c5f809f9ee932bcba974c746beabd477f",
+            "id": "datasets/detect/native_matches",
+            "module": "datasets/detect/native_matches.ncl"
+          }
+        }
+      ]
+    },
+    {
+      "name": "canonical_alert_missing_rule",
+      "input_sha256": "f6a2db3dafc181e1f09331333c0d7e35a5a1a9cee859f0f252b048e009380eec",
+      "accepted": false,
+      "diagnostics": [
+        {
+          "diagnostic": {
+            "code": "required_alternative",
+            "message": "no complete requirement alternative is satisfied",
+            "path": ""
+          },
+          "source": {
+            "evaluated_sha256": "3377f0aa4349bc350216282e5bd2457a1e196620d18acb855dab80818f909e28",
+            "id": "profiles/response/detection_rule",
+            "module": "profiles/response/detection_rule/main.ncl"
+          }
+        }
+      ]
+    },
+    {
+      "name": "provider_unavailable_alert_1",
+      "input_sha256": "b49eda6c47d43b0263a72f74f6e6d9f42bcec658333beadc8d000bcbfe683072",
+      "accepted": true,
+      "diagnostics": []
+    },
+    {
+      "name": "provider_unavailable_alert_2",
+      "input_sha256": "1894710271393e4c4fa23247c9dd781f076cfe3829e202160e404d91f2869c85",
+      "accepted": true,
+      "diagnostics": []
+    }
+  ],
+  "nickel_source_files": 10265,
+  "diagnostic_catalogue_comparison": {
+    "manifest_entries": 394,
+    "manifest_sha256": "bf4c4bb9b81833a2cbfa4bf9953e9910e8550bf351611baf28dfbf7ed0835f90",
+    "same_cases_and_structural_diagnostics": true,
+    "source_fingerprint": "6cc0a21d2602a7d17f404326894c084e4af26f1fafa9f904d2756d7746cdc801",
+    "report_sha256": "41e30486ff0d96bd00a99638d91053b143574f47e6f07abc9a8e9cf241d7eb2f"
+  }
+}

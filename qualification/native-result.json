@@ -1,0 +1,51 @@
+{
+  "archive_sha256": "af1a082f22e23faf91f126fbb1b022cfdaa064a04a2833a9e5e268bbd62d4982",
+  "detectr_sha256": "55d795d026c5fe98ad279c039e324dab5a3388a416df573e46e1f1b177181752",
+  "raw_receipt_sha256": "531c24c723eda4ae19d907c343ba043aaf682647c2fc589394c2ccd996a131bc",
+  "measured_sha256": "4756610ec842cdb151757487c02e0ac1a3c6d49bdcfb9af8381163d4c5fc0363",
+  "records": 4,
+  "findings": 2,
+  "files": {
+    "raw-receipt.json": "bff1198e63dd1a3845e1451f3d4e8fd41f782b2abc70837103b9a6028af657b6",
+    "raw.ndjson": "06b7a2846036c8c357bf654e20f4fd77d10f8514ffb75da8e440c916361eb8ac",
+    "binding.json": "0d72f591ea2450747e7fef7e1eb75d457f14c526df4a531abc8a387580019058",
+    "lines.json": "f5457ea8a2b8b9628b85ffb567253657136bd4b5674db8a86bd0bece2041d33b",
+    "package.json": "7b340bf7879f8141e2cc259f51547292585ba759fbc59be8c40d664d923c665f",
+    "batch.json": "3d16030f4452fa1051f33aec25c7fcd3e72a99eb539d311c3a6158096fbbb650",
+    "match-receipt.json": "4c8ade038aa8f41ce4655fb5cc7df5e167e2135a381a13c88592f16cb3c08df7",
+    "findings.json": "e76c1626801772e63a6ab5fad548675d342c53b45021281babf538a601a70a73",
+    "tickets.json": "353073f5529155b0355a3e8c19fe769f1b802862244dd919e282dfcd975db797",
+    "worker-request-1.json": "f6f8e2045001a3c05ae8dea41b3f5ceab004548282fca92cfc9d465d5f28e5bc",
+    "worker-request-2.json": "3abf04a71afd4d65b68940f748202166e666827640c13349b242d28cc1dd2ac8"
+  },
+  "workspace": "first-detectr-dispatch",
+  "source_revision": "72c1ae84dea4aed7d9e32bc6cd0e05d2c3dd2b32",
+  "producer": "detectr::evaluate and detectr::finding_publications, linked from the retained native Pipelinr build",
+  "detectr_rlib_sha256": "49d38125d946243e5ad812d4692103d5d6b5b4f51a9ac8d17550ebde7ac1321e",
+  "probe_source_sha256": "a4549ce6f9da4550cf207b96793000f569f166d951c6b55fb7a65064fe56bd6d",
+  "prior_reply_parser_replay": {
+    "rows": 64,
+    "statuses": {
+      "verbatim_nomination": 62,
+      "invalid": 2
+    },
+    "packets_sha256": "7ee720faeb77b581cd44f030db3bff5d86207f557b86392fd0022b06ff06b60b",
+    "generations_sha256": "576b3a8de5245b13d4be0d1c7d64cb155805f89c0edfc984c4612da54ce7592e"
+  },
+  "fresh_gpu": {
+    "status": "unavailable",
+    "instance_type": "L4-1-24G",
+    "transport": "SSH public-key authentication denied",
+    "new_generations": 0,
+    "weight_updates": 0
+  },
+  "provider_runtime": {
+    "worker_sha256": "7cae2514b2064b9d07d66637a23b508d21f8b79d9c4c966fb9ff39dca778df06",
+    "prompt_sha256": "04982db7a9e4e0f30b4941121aae7f0bb671ad71c92a05d1f1e4b3980dc60f35",
+    "model": "fdtn-ai/Foundation-Sec-1.1-8B-Instruct",
+    "model_revision": "243b27655e01c87cc04fdb88632be7cd9e55ac1f",
+    "cpu_check": "BF16 CUDA device required",
+    "cpu_check_exit": 1,
+    "transport_exit": 255
+  }
+}

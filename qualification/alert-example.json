@@ -1,0 +1,59 @@
+{
+  "@timestamp": "2025-05-12T09:04:48.583232Z",
+  "alertr": {
+    "authorization": "unresolved",
+    "capabilities": [
+      {
+        "capability": "direct_evidence",
+        "status": "verified"
+      },
+      {
+        "capability": "related_change",
+        "status": "disabled"
+      }
+    ],
+    "evidence": {
+      "facts": {
+        "executable": "C:\\Windows\\System32\\ashlogrotate.exe",
+        "host": "FILE-01.office.example",
+        "record_id": "1957850",
+        "service": "AshLogRotate",
+        "windows_event_id": "4697"
+      },
+      "match_receipt_sha256": "4c8ade038aa8f41ce4655fb5cc7df5e167e2135a381a13c88592f16cb3c08df7",
+      "raw_line": 1,
+      "raw_line_sha256": "90545d6f7508c9dbc807dd094f5c3a85f709676a745783e3375124e3339af4f1",
+      "rule_package_sha256": "7b340bf7879f8141e2cc259f51547292585ba759fbc59be8c40d664d923c665f",
+      "source_event_id": "35798bd8224fc6eae06cd06cf3ef98dd5d3b61036c051981387f4f17c78fb0d0"
+    },
+    "evidence_cutoff": "2025-05-12T10:00:00Z",
+    "format": "alertr.alert/1",
+    "outcome": "complete",
+    "policy": "direct-evidence/1",
+    "revision": "9fceea0be08ad095bb3f71a57d3797c60cbdcd25abe1f518730298c0cff616af"
+  },
+  "ecspect": {
+    "activity": "alert",
+    "class": "detection"
+  },
+  "event": {
+    "action": "alert",
+    "category": [
+      "intrusion_detection"
+    ],
+    "dataset": "detectr.matches",
+    "id": "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb",
+    "kind": "alert"
+  },
+  "host": {
+    "name": "FILE-01.office.example"
+  },
+  "message": "Windows recorded installation of service AshLogRotate on FILE-01.office.example.",
+  "rule": {
+    "id": "windows-service-install"
+  },
+  "site": {
+    "id": "north"
+  },
+  "tenant": "acme"
+}

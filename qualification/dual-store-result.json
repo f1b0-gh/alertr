@@ -1,0 +1,132 @@
+{
+  "after_old_replay": {
+    "generation": 2,
+    "search_hits": 2,
+    "sha256_by_finding": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "1df4bc129e36973f1bbe847e632073613db293c2fa0ad0467eb0b12506c9950c",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "6a7c85d83831b0cb26715a20a273cf1cd10daae9dab0a13f5e3c98960a8b874b"
+    },
+    "sync": {
+      "indexed": 0,
+      "replayed": 2,
+      "stale": 0
+    }
+  },
+  "comparison": "Exact JSON and sorted compact UTF-8 SHA-256 for dispatch, current_alert.alert and Elasticsearch _source.",
+  "cutoff": "2025-05-12T10:00:00Z",
+  "default_and_explicitly_disabled_equal": true,
+  "deterministic": {
+    "generation": 1,
+    "search_hits": 2,
+    "sha256_by_finding": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "5737ede70773d26a80695b4f1cde7eb86979906990cb9f27fdd13bec4c8bf624",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "32090524a766b02da5ab759d16548b4c4b08aad40de0fe365832eae0fb8b0f7c"
+    },
+    "sync": {
+      "indexed": 2,
+      "replayed": 0,
+      "stale": 0
+    }
+  },
+  "elasticsearch_query": "event.kind:alert with tenant and site.id filters",
+  "elasticsearch_version": "9.5.6",
+  "evidence_features": [
+    "Computer",
+    "EventID",
+    "EventRecordID",
+    "SystemTime",
+    "ServiceName",
+    "ServiceFileName"
+  ],
+  "example": {
+    "file": "alert-example.json",
+    "generation": 1,
+    "source_excludes": [
+      "alertr.evidence.ingest"
+    ]
+  },
+  "input_dataset": "Scenar office 9325011",
+  "matches": 2,
+  "native_input_sha256": {
+    "batch.json": "3d16030f4452fa1051f33aec25c7fcd3e72a99eb539d311c3a6158096fbbb650",
+    "binding.json": "0d72f591ea2450747e7fef7e1eb75d457f14c526df4a531abc8a387580019058",
+    "findings.json": "e76c1626801772e63a6ab5fad548675d342c53b45021281babf538a601a70a73",
+    "lines.json": "f5457ea8a2b8b9628b85ffb567253657136bd4b5674db8a86bd0bece2041d33b",
+    "match-receipt.json": "4c8ade038aa8f41ce4655fb5cc7df5e167e2135a381a13c88592f16cb3c08df7",
+    "package.json": "7b340bf7879f8141e2cc259f51547292585ba759fbc59be8c40d664d923c665f",
+    "raw-receipt.json": "bff1198e63dd1a3845e1451f3d4e8fd41f782b2abc70837103b9a6028af657b6",
+    "raw.ndjson": "06b7a2846036c8c357bf654e20f4fd77d10f8514ffb75da8e440c916361eb8ac",
+    "tickets.json": "353073f5529155b0355a3e8c19fe769f1b802862244dd919e282dfcd975db797",
+    "worker-request-1.json": "f6f8e2045001a3c05ae8dea41b3f5ceab004548282fca92cfc9d465d5f28e5bc",
+    "worker-request-2.json": "3abf04a71afd4d65b68940f748202166e666827640c13349b242d28cc1dd2ac8"
+  },
+  "optional_provider": {
+    "eligible_authored_tickets": 2,
+    "executor": {
+      "component_sha256": "f8e8ac2463583d1a0f3e6f9e73792bbef0d3b58eaadfa3a039fb5d92630a6705",
+      "kind": "wasi-http/0.3",
+      "runtime_sha256": "45b48cfa0c04a1564cba14d76fe22ffb764bf0fc661b802e73b3784f8827e46e"
+    },
+    "http_receipt_sha256": "5a640e6b8656c5861fe30c6480cd9031d5af8c0a3c238d879ae9a9075a5d6383",
+    "http_status": 503,
+    "model_generations": 0,
+    "model_revision": "243b27655e01c87cc04fdb88632be7cd9e55ac1f",
+    "observed_http_post_count": 2,
+    "provider": "fdtn-ai/Foundation-Sec-1.1-8B-Instruct",
+    "request_sha256_by_finding": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "1f69fe49e838f135ec768f2f13c117bb3bd8372d5ec3fdeccbf94315bec18f8b",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "03029cd1aa77658d89b658ca9a6b5d2ff92ef74097f8aab98af10da45a56447e"
+    },
+    "status": "unavailable",
+    "weight_updates": 0
+  },
+  "outside_scope_sync": {
+    "other_site": {
+      "indexed": 0,
+      "replayed": 0,
+      "stale": 0
+    },
+    "other_tenant": {
+      "indexed": 0,
+      "replayed": 0,
+      "stale": 0
+    }
+  },
+  "pipelinr": {
+    "first_publish": {
+      "already_present": 0,
+      "created": 2
+    },
+    "publisher_sha256": "a8612749913f68ee538140348b4dbf1b585f3f23279ee5c716711e6cc43df147",
+    "retry": {
+      "already_present": 2,
+      "created": 0
+    }
+  },
+  "pipelinr_and_file_outputs_equal": true,
+  "postgres_version": "19.0 (Debian 19.0-2.pgdg13+1)",
+  "records": 4,
+  "scope": {
+    "site_id": "north",
+    "tenant": "acme"
+  },
+  "selection": "All four native envelopes; Windows Security EventID 4697 matched two service installations.",
+  "source_revision": "3701162536d168554d80d4fce2b4601095106bd8",
+  "split": "all four records in one integration batch",
+  "total_alert_revisions": 4,
+  "unavailable": {
+    "generation": 2,
+    "search_hits": 2,
+    "sha256_by_finding": {
+      "1971e64d38251600cb5d30e03134dfba4975248d3bceaa23aa99f35599f991c9": "1df4bc129e36973f1bbe847e632073613db293c2fa0ad0467eb0b12506c9950c",
+      "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb": "6a7c85d83831b0cb26715a20a273cf1cd10daae9dab0a13f5e3c98960a8b874b"
+    },
+    "sync": {
+      "indexed": 2,
+      "replayed": 0,
+      "stale": 0
+    }
+  },
+  "validation_binary_sha256": null,
+  "workspace": "canonical-detectr-alert"
+}

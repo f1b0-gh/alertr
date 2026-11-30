@@ -1,0 +1,14 @@
+{
+  "runtime_sha256": "45b48cfa0c04a1564cba14d76fe22ffb764bf0fc661b802e73b3784f8827e46e",
+  "component_sha256": "f8e8ac2463583d1a0f3e6f9e73792bbef0d3b58eaadfa3a039fb5d92630a6705",
+  "eligible_requests_received": 4,
+  "disabled_requests": 0,
+  "statuses": [
+    "suggested",
+    "abstained",
+    "invalid",
+    "unavailable"
+  ],
+  "model_generations": 0,
+  "response_source": "controlled transport fixture"
+}

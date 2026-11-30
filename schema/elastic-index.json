@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "index.mapping.source.mode": "stored",
+    "index.final_pipeline": "_none"
+  },
+  "mappings": {
+    "dynamic": "false",
+    "properties": {
+      "@timestamp": {"type": "date_nanos"},
+      "event": {"properties": {
+        "id": {"type": "keyword"}, "kind": {"type": "keyword"},
+        "action": {"type": "keyword"}, "category": {"type": "keyword"},
+        "dataset": {"type": "keyword"}
+      }},
+      "ecspect": {"properties": {"class": {"type": "keyword"}, "activity": {"type": "keyword"}}},
+      "rule": {"properties": {"id": {"type": "keyword"}}},
+      "tenant": {"type": "keyword"},
+      "site": {"properties": {"id": {"type": "keyword"}}},
+      "host": {"properties": {"name": {"type": "keyword"}}},
+      "message": {"type": "text"},
+      "alertr": {"properties": {
+        "revision": {"type": "keyword"},
+        "evidence": {"type": "object", "enabled": false},
+        "capabilities": {"properties": {"capability": {"type": "keyword"}, "status": {"type": "keyword"}}}
+      }}
+    }
+  }
+}

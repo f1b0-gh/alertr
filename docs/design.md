@@ -1,6 +1,6 @@
 # Alertr design
 
-**Status:** proposed architecture. The first capability has been evaluated on synthetic data. This repository currently contains its design and evaluated prompt.
+The first processor publishes Windows alerts with their verified raw evidence to PostgreSQL. Elasticsearch can index the same committed alerts. Case management, queue ranking and automated closure below describe planned capabilities. [Processor contract and example](first-processing.md)
 
 ## Place in the investigation workflow
 
@@ -55,7 +55,7 @@ The Scenar qualification test should run two sites under one tenant with overlap
 When a Windows service installation is observed, the question is which change ticket, if any, describes that particular maintenance job. The originating ticket can be approved, denied, pending or expired. Its identity and the operation's authorization answer different questions.
 
 1. **Prepare the candidates.** Select ticket text available to the tenant by the decision time. Bind the finding and each candidate to a stable source reference and revision. Include the observed host, service, executable, event time and any independently sourced deployment context. Retain the origin of that context. The synthetic trial used four candidates and one selected-ticket verification per alert.
-2. **Ask for a nomination.** The initial provider is Foundation-Sec-1.1-8B-Instruct, running on the GPU. It receives the alert and locally scoped candidate labels and text. The prompt asks for one label and a contiguous quotation, or an explicit abstention. The caller supplies the candidate set and performs source lookups. [Evaluated prompt](../capabilities/change-ticket/prompt.txt)
+2. **Ask for a nomination.** When enabled in the operator configuration, the WASI component calls the Foundation-Sec-1.1-8B-Instruct service running on the GPU. It receives the alert and locally scoped candidate labels and text. The prompt asks for one label and a contiguous quotation, or an explicit abstention. The caller supplies the candidate set and performs source lookups. [Evaluated prompt](../capabilities/change-ticket/prompt.txt)
 3. **Check the response.** Resolve the label against the candidates actually supplied. Check the quote against that exact ticket revision. A valid quotation can support a *possible link*. Its presence alone cannot establish that the quoted job produced this installation. Preserve an explicit abstention separately from a malformed response, an unverifiable quote or an unavailable provider.
 4. **Return the suggestion to consolidation.** Supply the finding reference, ticket revision, quoted passage, provider and model revision, prompt version, and checks performed. The consolidated assessment can then show **Possible related change** in Lookout. A missing suggestion leaves the alert available for review.
 
@@ -69,7 +69,7 @@ A verified authorization would require both an independent operation-to-work-ord
 
 Compare the provider with a deterministic baseline using the same alert evidence, candidates, cutoff, lookup budget and queue budget. Use fresh offices and wording, including benign maintenance, wrong-host and stale changes, overlapping jobs, and cases where the right ticket is absent. Retain invalid responses and abstentions in the denominator. Measure correct cited links, wrong nominations on absent tickets, false or misattributed approvals, and confirmed unauthorized executions found within a fixed number of reviews.
 
-The first comparison used exact matching and BM25. Standalone Instruct recovered ten of 24 paraphrased tickets; BM25 recovered none. Instruct also nominated a ticket on 21 of 24 absent-origin alerts. The model belongs in the candidate-suggestion evaluation. The measured errors make abstention and independent work-order binding priorities for the next evaluation. Foundation-Sec Reasoning, Kumo and other models can enter separate comparisons when there is a defined capability and a baseline to beat.
+The first comparison used exact matching and BM25. Standalone Instruct recovered ten of 24 paraphrased tickets; BM25 recovered none. Instruct also nominated a ticket on 21 of 24 absent-origin alerts. The model belongs in the candidate-suggestion evaluation. The measured errors make abstention and independent work-order binding priorities for the next evaluation. Further providers require a defined capability and a baseline to beat.
 
 ## First integration decisions
 
