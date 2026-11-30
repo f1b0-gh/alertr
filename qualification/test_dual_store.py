@@ -1,6 +1,6 @@
 """Qualify dispatch and indexing against disposable PostgreSQL and loopback Elasticsearch.
 
-Set libpq's PG* environment to a fresh database with Pipelinr and Lookout's registered tenant.
+Set libpq's PG* environment to a fresh database with Lookout's registered tenant.
 Use a fresh index and output directory for each run. See --help for the native inputs.
 """
 
@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 import psycopg
 from pydantic import AnyHttpUrl, BaseModel
+from test_siem_destination import expected_ack
 
 ROOT = Path(__file__).resolve().parents[1]
 CUTOFF = "2025-05-12T10:00:00Z"
@@ -84,27 +85,9 @@ def qualify(args):
     check(len(pubs) == 2, "expected the two native findings")
     binding = json.loads((native / "binding.json").read_bytes())
     scope = (binding["tenant"], binding["site_id"])
-    publisher = [args.pipelinr, "publish-detectr"]
-    delivery = {
-        "destination": args.destination,
-        "tenant": scope[0],
-        "input": native / "findings.json",
-        "sha256": inputs["findings.json"],
-    }
-    first_publish = json.loads(command(*publisher, **delivery))
-    retry_publish = json.loads(command(*publisher, **delivery))
-    check(
-        first_publish == {"created": 2, "already_present": 0},
-        "expected two new native rows",
-    )
-    check(
-        retry_publish == {"created": 0, "already_present": 2},
-        "native replay did not preserve both rows",
-    )
-    ids = args.out / "finding-ids.json"
-    save(ids, list(pubs))
     preds = args.out / "predecessors.json"
     process = {
+        "findings": native / "findings.json",
         "binding": native / "binding.json",
         "match_receipt": native / "match-receipt.json",
         "raw_receipt": native / "raw-receipt.json",
@@ -140,10 +123,37 @@ def qualify(args):
             binding=native / "binding.json",
         )
 
-        def dispatch(stage, **flags):
-            output = command(*processor, "process", **process, **flags)
-            (args.out / f"{stage}.ndjson").write_bytes(output)
-            documents = [json.loads(line) for line in output.splitlines()]
+        def handoff(stage, **flags):
+            expected = expected_ack(stage, inputs["findings.json"], len(pubs))
+            ack = json.loads(
+                command(
+                    *processor,
+                    "process",
+                    "--workflow-handoff",
+                    handoff_id=expected["handoff_id"],
+                    **process,
+                    **flags,
+                )
+            )
+            check(
+                canonical(ack) == canonical(expected), "handoff acknowledgment differs"
+            )
+            return ack
+
+        def committed(stage, ack):
+            rows = db.execute(
+                """SELECT h.receipt, a.alert FROM alertr.workflow_receipt h
+                   CROSS JOIN LATERAL jsonb_each_text(h.revisions) r(finding_id, revision)
+                   JOIN alertr.alert a ON a.revision=r.revision AND a.finding_id=r.finding_id
+                   WHERE h.handoff_id=%s AND a.tenant=%s AND a.site_id=%s
+                   ORDER BY a.finding_id""",
+                (ack["handoff_id"], *scope),
+            ).fetchall()
+            check(
+                all(r["ack"] == ack for r, _ in rows), "stored acknowledgment differs"
+            )
+            documents = [doc for _, doc in rows]
+            save(args.out / f"{stage}-committed.json", documents)
             by_id = {doc["event"]["id"]: doc for doc in documents}
             check(
                 len(documents) == len(by_id) == 2 and by_id.keys() == pubs.keys(),
@@ -207,16 +217,14 @@ def qualify(args):
             digests = {
                 name: {k: sha(canonical(v)) for k, v in docs.items()}
                 for name, docs in (
-                    ("dispatcher", documents),
+                    ("committed", documents),
                     ("postgres", sql),
                     ("elasticsearch", search),
                 )
             }
             check(sql == documents == search, "a canonical alert differs across reads")
             check(
-                digests["dispatcher"]
-                == digests["postgres"]
-                == digests["elasticsearch"],
+                digests["committed"] == digests["postgres"] == digests["elasticsearch"],
                 "canonical JSON bytes differ",
             )
             save(args.out / f"{stage}-postgres.json", sql)
@@ -225,10 +233,13 @@ def qualify(args):
                 "generation": generation,
                 "search_hits": hits["total"]["value"],
                 "sync": stats,
-                "sha256_by_finding": digests["dispatcher"],
+                "sha256_by_finding": digests["committed"],
             }
 
-        deterministic = dispatch("deterministic", findings=native / "findings.json")
+        first = handoff("dual-initial")
+        deterministic = committed("deterministic", first)
+        retry = handoff("dual-initial")
+        check(first == retry, "initial handoff retry differs")
         check(
             all(
                 d["alertr"]["outcome"] == "complete"
@@ -256,21 +267,23 @@ def qualify(args):
         save(args.out / "alert-example.json", example)
         disabled = args.out / "disabled-executor.json"
         save(disabled, {"enabled": False})
-        native_replay = dispatch(
-            "pipelinr", pipelinr_findings=ids, foundation_executor=disabled
-        )
+        disabled_ack = handoff("dual-explicit-disabled", foundation_executor=disabled)
         check(
-            native_replay == deterministic,
-            "Pipelinr admission differs from the native batch",
+            committed("explicit-disabled", disabled_ack) == deterministic,
+            "explicit disabled mode differs from the default",
         )
         save(preds, {k: v["alertr"]["revision"] for k, v in deterministic.items()})
         log_offset = args.provider_access_log.stat().st_size
-        optional = dispatch(
-            "unavailable",
-            pipelinr_findings=ids,
-            predecessors=preds,
-            tickets=native / "tickets.json",
-            foundation_executor=args.foundation_executor,
+        optional_flags = {
+            "predecessors": preds,
+            "tickets": native / "tickets.json",
+            "foundation_executor": args.foundation_executor,
+        }
+        optional_ack = handoff("dual-unavailable", **optional_flags)
+        optional = committed("unavailable", optional_ack)
+        check(
+            handoff("dual-unavailable", **optional_flags) == optional_ack,
+            "provider handoff retry differs",
         )
         check(
             all(
@@ -316,9 +329,10 @@ def qualify(args):
             partial["sync"] == {"indexed": 2, "stale": 0, "replayed": 0},
             "expected two updates",
         )
-        replay = dispatch("old-replay", findings=native / "findings.json")
+        old_ack = handoff("dual-initial")
+        replay = committed("old-replay", old_ack)
         check(
-            replay == deterministic,
+            old_ack == first and replay == deterministic,
             "immutable replay did not return the original documents",
         )
         latest = verify("after-old-replay", optional, 2)
@@ -370,11 +384,9 @@ def qualify(args):
             "source_excludes": ["alertr.evidence.ingest"],
         },
         "native_input_sha256": inputs,
-        "pipelinr": {
-            "publisher_sha256": sha(args.pipelinr.read_bytes()),
-            "first_publish": first_publish,
-            "retry": retry_publish,
-        },
+        "first_ack": first,
+        "retry_ack": retry,
+        "unavailable_ack": optional_ack,
         "input_dataset": "Scenar office 9325011",
         "selection": "All four native envelopes; Windows Security EventID 4697 matched two service installations.",
         "evidence_features": [
@@ -390,7 +402,6 @@ def qualify(args):
         "scope": {"tenant": scope[0], "site_id": scope[1]},
         "records": source["records"],
         "matches": len(pubs),
-        "pipelinr_and_file_outputs_equal": True,
         "default_and_explicitly_disabled_equal": True,
         "elasticsearch_version": request(endpoint, "/")["version"]["number"],
         "postgres_version": version,
@@ -398,7 +409,7 @@ def qualify(args):
         "validation_binary_sha256": sha(args.ecspect.read_bytes())
         if args.ecspect
         else None,
-        "comparison": "Exact JSON and sorted compact UTF-8 SHA-256 for dispatch, current_alert.alert and Elasticsearch _source.",
+        "comparison": "Exact JSON and sorted compact UTF-8 SHA-256 for the acknowledged revisions, current_alert.alert and Elasticsearch _source.",
         "elasticsearch_query": "event.kind:alert with tenant and site.id filters",
         "outside_scope_sync": outside,
         "optional_provider": {
@@ -432,13 +443,10 @@ if __name__ == "__main__":
         help="directory produced by qualification/native_findings.py",
     )
     parser.add_argument(
-        "--pipelinr", type=Path, required=True, help="native pipelinr-alerts executable"
-    )
-    parser.add_argument(
         "--destination",
         type=Path,
         required=True,
-        help="Pipelinr config targeting the same disposable database as libpq",
+        help="Alertr destination targeting the same disposable database as libpq",
     )
     parser.add_argument("--elastic-config", type=Path, required=True)
     parser.add_argument("--index", required=True)

@@ -1,8 +1,7 @@
 """Publish real Detectr findings and qualify one selected SIEM at a time.
 
-Use an empty disposable destination per run, with Pipelinr/Lookout provisioned for
-the native tenant on PostgreSQL and the Pipelinr custody index on Elasticsearch.
-Stop that PostgreSQL service before the Elastic
+Use an empty disposable destination per run, with Lookout provisioned for
+the native tenant on PostgreSQL. Stop that PostgreSQL service before the Elastic
 run and supply its config to --unavailable-postgres. Compare the two run outputs
 with the compare subcommand. All credentials stay in operator files.
 """
@@ -37,6 +36,17 @@ def canonical(obj):
     return json.dumps(
         obj, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
+
+
+def expected_ack(stage, findings_sha256, count):
+    return {
+        "format": "alertr.workflow-ack/1",
+        "handoff_id": sha(
+            canonical(["alertr.qualification-handoff/1", stage, findings_sha256])
+        ),
+        "findings_sha256": findings_sha256,
+        "committed": count,
+    }
 
 
 def save(path, value):
@@ -208,8 +218,7 @@ def run(args):
     }
     check(len(native_events) == 2, "expected two native fixture findings")
     args.out.mkdir(mode=0o700, exist_ok=False)
-    ids = list(reversed(native_events))
-    selection = save(args.out / "ordered-ids.json", ids)
+    findings = native / "findings.json"
 
     def alertr(operation, *flags, reject=()):
         return cli(
@@ -226,41 +235,18 @@ def run(args):
             reject,
         )
 
-    publish = [
-        args.pipelinr,
-        "publish-detectr",
-        "--destination",
-        args.destination,
-        "--tenant",
-        tenant,
-        "--input",
-        native / "findings.json",
-        "--sha256",
-        inputs["findings.json"],
-    ]
-    publisher_hash = sha(args.pipelinr.read_bytes())
-    first = json.loads(cli(publish, f"{mode} Pipelinr publish", env))
-    retry = json.loads(cli(publish, f"{mode} Pipelinr retry", env))
-    check(
-        first == {"created": 2, "already_present": 0},
-        "expected two new native publications",
-    )
-    check(
-        retry == {"created": 0, "already_present": 2},
-        "Pipelinr retry changed native custody",
-    )
-    check(
-        sha(args.pipelinr.read_bytes()) == publisher_hash,
-        "publisher changed during dispatch",
-    )
     alertr("init")
     alertr("register-binding", "--binding", binding_path)
     alertr("register-binding", "--binding", binding_path)
 
-    def process(cutoff, *, previous=None, registered=binding_path, reject=()):
+    def process(stage, cutoff, *, previous=None, registered=binding_path, reject=()):
+        expected = expected_ack(stage, inputs["findings.json"], len(native_events))
         flags = [
-            "--pipelinr-findings",
-            selection,
+            "--workflow-handoff",
+            "--handoff-id",
+            expected["handoff_id"],
+            "--findings",
+            findings,
             "--binding",
             registered,
             "--raw",
@@ -277,12 +263,16 @@ def run(args):
         data = alertr("process", *flags, reject=reject)
         if reject:
             return
-        alerts = [json.loads(line) for line in data.splitlines()]
+        ack = json.loads(data)
+        check(canonical(ack) == canonical(expected), "handoff acknowledgment differs")
+        return ack
+
+    def published(generation):
+        docs = search(target, tenant, site, generation)
         check(
-            [d["event"]["id"] for d in alerts] == ids,
-            "ordered publication identities differ",
+            docs.keys() == native_events.keys(),
+            "committed finding identities differ",
         )
-        docs = {d["event"]["id"]: d for d in alerts}
         for key, doc in docs.items():
             check(
                 all(doc.get(k) == v for k, v in native_events[key].items()),
@@ -297,36 +287,37 @@ def run(args):
             )
         return docs
 
-    initial = process(CUTOFFS[0])
-    check(
-        canonical(search(target, tenant, site, 1)) == canonical(initial),
-        "initial search differs from stdout",
-    )
-    check(process(CUTOFFS[0]) == initial, "exact initial retry differs")
+    first = process("siem-initial", CUTOFFS[0])
+    initial = published(1)
+    retry = process("siem-initial", CUTOFFS[0])
+    check(retry == first and published(1) == initial, "exact initial retry differs")
     heads = {k: v["alertr"]["revision"] for k, v in initial.items()}
     predecessor = save(args.out / "predecessors.json", heads)
-    process(CUTOFFS[1], reject=("predecessor",))
+    process("siem-missing-predecessor", CUTOFFS[1], reject=("predecessor",))
     check(
         canonical(search(target, tenant, site, 1)) == canonical(initial),
         "missing predecessor changed the head",
     )
-    next_docs = process(CUTOFFS[1], previous=predecessor)
+    revised_ack = process("siem-revised", CUTOFFS[1], previous=predecessor)
+    next_docs = published(2)
     check(
-        all(next_docs[k]["alertr"]["revision"] != heads[k] for k in ids),
+        all(next_docs[k]["alertr"]["revision"] != heads[k] for k in heads),
         "revision failed to advance",
     )
     check(
-        canonical(search(target, tenant, site, 2)) == canonical(next_docs),
-        "advanced head search differs from stdout",
-    )
-    check(
-        process(CUTOFFS[1], previous=predecessor) == next_docs,
+        process("siem-revised", CUTOFFS[1], previous=predecessor) == revised_ack
+        and published(2) == next_docs,
         "exact revised retry differs",
     )
-    process(CUTOFFS[2], previous=predecessor, reject=("predecessor",))
+    process(
+        "siem-stale-predecessor",
+        CUTOFFS[2],
+        previous=predecessor,
+        reject=("predecessor",),
+    )
     check(
-        process(CUTOFFS[0]) == initial,
-        "historical retry failed to return the original assessment",
+        process("siem-initial", CUTOFFS[0]) == first and published(2) == next_docs,
+        "historical retry changed the acknowledgment or current alert",
     )
     outside_site = save(
         args.out / "outside-site.json", binding | {"site_id": "unregistered-site"}
@@ -337,12 +328,22 @@ def run(args):
         outside_site,
         reject=("already bound", "binding absent"),
     )
-    process(CUTOFFS[0], registered=outside_site, reject=("binding absent",))
+    process(
+        "siem-unregistered-site",
+        CUTOFFS[0],
+        registered=outside_site,
+        reject=("binding absent",),
+    )
     outside_tenant = save(
         args.out / "outside-tenant.json", binding | {"tenant": "unrelated-tenant"}
     )
     alertr("register-binding", "--binding", outside_tenant)
-    process(CUTOFFS[0], registered=outside_tenant, reject=("finding missing",))
+    process(
+        "siem-wrong-tenant",
+        CUTOFFS[0],
+        registered=outside_tenant,
+        reject=("finding outside ingest tenant",),
+    )
     check(
         search(target, "unrelated-tenant", site) == {},
         "outside-tenant search returned an alert",
@@ -364,9 +365,9 @@ def run(args):
         "mode": mode,
         "version": version,
         "native_inputs_sha256": inputs,
-        "pipelinr_binary_sha256": publisher_hash,
-        "publish": first,
-        "publish_retry": retry,
+        "first_ack": first,
+        "retry_ack": retry,
+        "revised_ack": revised_ack,
         "scope": {"tenant": tenant, "site_id": site},
         "sha256_by_stage": {
             s: {k: sha(canonical(d)) for k, d in docs.items()}
@@ -410,11 +411,11 @@ def compare(args):
     )
     for field in (
         "native_inputs_sha256",
-        "pipelinr_binary_sha256",
         "scope",
         "sha256_by_stage",
-        "publish",
-        "publish_retry",
+        "first_ack",
+        "retry_ack",
+        "revised_ack",
         "refused",
         "search_hits",
         "wrong_scope_search_hits",
@@ -431,6 +432,13 @@ def compare(args):
         pg["sha256_by_stage"]["initial"]
         == baseline["deterministic"]["sha256_by_finding"],
         "initial canonical documents differ from the previously qualified deterministic run",
+    )
+    previous = json.loads(
+        (ROOT / "qualification/siem-destination-result.json").read_bytes()
+    )
+    check(
+        pg["sha256_by_stage"] == previous["sha256_by_stage"],
+        "stored alerts differ from the qualified Scenar revisions",
     )
 
     def revision(workspace):
@@ -459,7 +467,6 @@ def compare(args):
 
     result = {
         "alertr": revision(ROOT),
-        "pipelinr": revision(args.pipelinr_workspace),
         "data": "Scenar office 9325011, four records, two Windows 4697 service installations",
         "features": [
             "Computer",
@@ -471,7 +478,7 @@ def compare(args):
         ],
         "split": "all four records in one integration batch",
         "cutoffs": CUTOFFS,
-        "comparison": "Exact full JSON from Alertr stdout and scoped searches on both selected stores at two revisions.",
+        "comparison": "Alertr acknowledgments and full stored alerts from scoped searches at two revisions.",
         "initial_matches_dual_store_baseline": True,
         "generations_verified": [1, 2],
         "postgresql_version": pg["version"],
@@ -493,7 +500,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     subs = p.add_subparsers(dest="action", required=True)
     trial = subs.add_parser("run", help="use a fresh disposable destination")
-    for flag in ("destination", "pipelinr", "native", "out"):
+    for flag in ("destination", "native", "out"):
         trial.add_argument("--" + flag, type=Path, required=True)
     trial.add_argument(
         "--unavailable-postgres",
@@ -506,7 +513,7 @@ if __name__ == "__main__":
     diff = subs.add_parser(
         "compare", help="compare two completed runs and emit a compact public result"
     )
-    for flag in ("postgres", "elastic", "pipelinr-workspace", "out"):
+    for flag in ("postgres", "elastic", "out"):
         diff.add_argument("--" + flag, type=Path, required=True)
     args = p.parse_args()
     for key, value in vars(args).items():
