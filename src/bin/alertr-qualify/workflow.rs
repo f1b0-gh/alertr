@@ -14,6 +14,7 @@ pub(crate) struct Args {
     detectr: PathBuf,
     #[arg(long)]
     native: PathBuf,
+    /// Predecessor application executable providing the detectr-alertr command.
     #[arg(long)]
     pipelinr: PathBuf,
     #[arg(long)]
@@ -291,6 +292,11 @@ pub(crate) fn run(mut a: Args) -> Result<()> {
     ] {
         *path = path.canonicalize()?;
     }
+    let help = Command::new(&a.pipelinr).arg("--help").output()?;
+    ensure!(
+        help.status.success() && String::from_utf8_lossy(&help.stdout).contains("detectr-alertr"),
+        "workflow-delivery requires the predecessor application with the detectr-alertr command"
+    );
     a.out = std::path::absolute(a.out)?;
     fresh(&a.out)?;
     let bin = binary()?.canonicalize()?;

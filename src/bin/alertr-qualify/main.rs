@@ -41,7 +41,7 @@ enum Trial {
     /// Run or compare independent single-destination dispatches.
     #[command(subcommand)]
     SiemDestination(siem::Action),
-    /// Qualify actual workflow deliveries on fresh Docker services under strace.
+    /// Replay the predecessor detectr-alertr workflow on fresh Docker services under strace.
     WorkflowDelivery(workflow::Args),
 }
 

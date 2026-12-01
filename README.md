@@ -2,11 +2,13 @@
 
 [Immutable stream delivery](docs/stream-delivery.md) describes the Alertr destination binding, provisioning and replay protocol for durable stream outboxes.
 
-Pipelinr runs Detectr and hands its native findings to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. Pipelinr tracks the workflow through the acknowledgment Alertr returns after publication. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
+Rust callers can use the [Alertr handoff crate](crates/alertr-handoff) to publish an occurrence and reconcile its original delivery receipt.
+
+A consuming application submits a native Detectr finding to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. The submitting application records Alertr’s acknowledgment after publication and uses it to resume interrupted work. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
 
 The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned at ingest, and the source evidence. Each component owns the data it produces. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
 
-At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
+At ingest, the component that admits the source sets `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
 
 ## Run Alertr
 

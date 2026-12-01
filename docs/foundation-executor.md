@@ -39,7 +39,7 @@ jq -n --arg runtime "$runtime" --arg component "$component" \
     endpoint:"http://127.0.0.1:8765/v1/change-ticket"}' > /etc/alertr/foundation.json
 ```
 
-Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` to the processor. Alertr verifies both artifact digests before each invocation. For each successful answer or abstention, the trusted service returns the CUDA device, GPU name, CUDA version, model revision and prompt digest. Alertr rejects answers with missing execution metadata, CPU placement or a different model revision or prompt. Accepted answers carry that execution record into the alert. The Wasmtime invocation timeout per finding defaults to 180 seconds and can be set with `--timeout`. The endpoint accepts loopback HTTP or HTTPS. [Pipelinr and processing command](first-processing.md#process-a-pipelinr-delivery)
+Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` to the processor. Alertr verifies both artifact digests before each invocation. For each successful answer or abstention, the trusted service returns the CUDA device, GPU name, CUDA version, model revision and prompt digest. Alertr rejects answers with missing execution metadata, CPU placement or a different model revision or prompt. Accepted answers carry that execution record into the alert. The Wasmtime invocation timeout per finding defaults to 180 seconds and can be set with `--timeout`. The endpoint accepts loopback HTTP or HTTPS. [Alertr processing command](first-processing.md#publish-findings-from-detectr)
 
 ## What the analyst sees
 

@@ -1,6 +1,6 @@
 # Immutable stream delivery
 
-Alertr stores one stream message under its tenant and ID. The payload is a UTF-8 string. Its bytes, including whitespace, participate in equality and in the acknowledgment's SHA-256. A changed payload requires a new ID. Pipelinr retains the outbox and decides whether to retry.
+Alertr stores one stream message under its tenant and ID. The payload is a UTF-8 string. Its bytes, including whitespace, participate in equality and in the acknowledgment's SHA-256. A changed payload requires a new ID. The calling application retains its outbox and decides whether to retry after reconciling the original delivery.
 
 Use the deployment destination profile in `/etc/alertr/alerts.json`, or pass `--destination FILE` before the command. With a provisioning identity, run `alertr init --stream` once. The existing PostgreSQL storage is `public.pipelinr_alerts`, keyed by `(tenant,id)`. The Elasticsearch profile's concrete `index` holds documents keyed by `tenant:id`, with exactly `tenant`, `id` and `payload` in the envelope. Keep stored source and the index throughout the replay horizon. The raw store and its initialization are separate from the consolidated Detectr findings. [PostgreSQL definition](../schema/stream-postgres.sql) · [Elasticsearch definition](../schema/stream-elasticsearch.json)
 
