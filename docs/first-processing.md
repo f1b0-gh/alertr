@@ -40,19 +40,27 @@ This Elasticsearch example uses an authenticated HTTPS endpoint. Supply the enco
 {"destination":"elasticsearch","endpoint":"https://elastic.example.org:9200","index":"security","api_key":"<encoded-api-key>","timeout_ms":5000,"max_in_flight":4}
 ```
 
+### PostgreSQL service profiles
+
+For a standalone command on a host without an installed SIEM destination, `alertr --pg-service NAME` selects a section in `PGSERVICEFILE` or `~/.pg_service.conf`. The system fallback is `$PGSYSCONFDIR/pg_service.conf`, with `/etc/postgresql-common` as the default directory. The optional Elasticsearch mirror also accepts a service name, or reads `PGSERVICE` and the connection environment when the flag is omitted. Service values take precedence over their environment defaults. [PostgreSQL service file format](https://www.postgresql.org/docs/19/libpq-pgservice.html)
+
+Use `host` or `hostaddr`, `port`, `dbname`, `user` and either `password` or a private `passfile` (`PGPASSFILE` or `~/.pgpass`). A multi-host service requires the same credential for every host. Separate services let each host select its own password. The driver accepts connection and TCP timeouts, keepalive settings, `application_name`, `options`, `channel_binding`, `load_balance_hosts`, and `target_session_attrs` values `any`, `read-write` and `read-only`. [PostgreSQL password file format](https://www.postgresql.org/docs/19/libpq-pgpass.html)
+
+TLS accepts `sslmode` values `disable`, `allow`, `prefer`, `require`, `verify-ca` and `verify-full`. Supply PEM CA certificates with `sslrootcert`, or use `system` for operating-system roots with hostname verification. A client certificate uses `sslcert` and a private, unencrypted PKCS#8 PEM `sslkey`. Unsupported service parameters, including GSSAPI, LDAP lookup, certificate revocation lists and peer-user checks, stop the command before publication.
+
 ## Process a Pipelinr delivery
 
 Install Alertr’s locked dependencies and provision its chosen backend. PostgreSQL deployments also need Lookout’s schema, an active tenant binding and permission for Alertr to call `lookout.project_detectr(text,text,text)`. Register the trusted S3 binding at acquisition with the registrar identity.
 
 ```sh
-uv sync --locked --python 3.12
-uv run --locked --no-env-file python dispatch.py init
-uv run --locked --no-env-file python dispatch.py register-binding --binding binding.json
+cargo install --locked --path . --bin alertr
+alertr init
+alertr register-binding --binding binding.json
 ```
 
 Run `init` once when upgrading an existing deployment. It provisions the PostgreSQL workflow receipt table or verifies the Elasticsearch indices.
 
-Run the job through Pipelinr. The runtime file identifies the Detectr executable, its pinned digest, its artifact directory and the Python interpreter and dispatch entry point from the Alertr installation. The job identifies the rule package, input batch, binding, raw evidence, source receipt and evidence cutoff.
+Run the job through Pipelinr. The runtime file identifies the Detectr executable, its pinned digest, its artifact directory and the installed Alertr executable. In a Pipelinr runtime with separate `python` and `dispatch` fields, set `python` to `/usr/bin/env` and `dispatch` to the absolute path of the Rust `alertr` binary. The job identifies the rule package, input batch, binding, raw evidence, source receipt and evidence cutoff.
 
 ```sh
 pipelinr detectr-alertr runtime.json job.json /var/lib/pipelinr/jobs/office-42
@@ -62,14 +70,14 @@ Detectr produces the match receipt and finding array. Alertr reads the exact arr
 
 The terminal `alertr.workflow-ack/1` contains `handoff_id`, `findings_sha256` and `committed`. PostgreSQL stores the acknowledgment and selected revisions in `alertr.workflow_receipt` in the same transaction as the alerts. Elasticsearch retains the selected outcomes in its state index before applying the batch. On retry it can finish a committed prefix from those outcomes. A completed handoff can be acknowledged again without running the optional provider a second time.
 
-The trusted binding export contains the tenant, site, S3 endpoint, bucket, key, immutable version, mapping revision and raw receipt digest. This first adapter consumes Windows envelopes with `kind` and `fields`. Its pre-match source event ID is SHA-256 of compact JSON `["alertr.raw-record/1", tenant, endpoint, raw_receipt_sha256, one_based_line]`. This ties the finding to a source occurrence even when the same bytes arrive in two buckets. Older publications require a verified source binding before processing. [Acquisition and replay](raw-bucket-site.md) · [Qualified native input generator](../qualification/native_findings.py)
+The trusted binding export contains the tenant, site, S3 endpoint, bucket, key, immutable version, mapping revision and raw receipt digest. This first adapter consumes Windows envelopes with `kind` and `fields`. Its pre-match source event ID is SHA-256 of compact JSON `["alertr.raw-record/1", tenant, endpoint, raw_receipt_sha256, one_based_line]`. This ties the finding to a source occurrence even when the same bytes arrive in two buckets. Older publications require a verified source binding before processing. [Acquisition and replay](raw-bucket-site.md) · [Qualified native input generator](../src/bin/alertr-qualify/native.rs)
 
 Supply `--predecessors previous.json` when changing an alert, mapping each finding ID to its expected current revision. PostgreSQL rolls back the batch on a stale predecessor. Elasticsearch commits per finding. A failing batch can have a committed prefix, so retry the same input and predecessor map. An exact historical replay preserves the newer head. Readers need tenant/site authorization in the consuming service. On PostgreSQL the processor needs schema USAGE, SELECT on the ingest binding and current view, SELECT/INSERT on history, and SELECT/INSERT/UPDATE on the head table. For workflow receipts, grant SELECT and INSERT on `alertr.workflow_receipt`. Grant the writer USAGE on the Lookout schema and EXECUTE on its native projection function. The orchestrated handoff reads the original Detectr envelope from the producer artifact.
 
 Structural checks on the Detectr contract and custody checks run for every alert. For an additional native ECSpect catalogue check, stage the complete catalogue from the sibling checkout into a new directory. Pass the same CLI and catalogue directory and a writable scratch directory to `process` using `--ecspect`, `--catalogue` and `--scratch` together.
 
 ```sh
-uv run --locked --no-env-file python prepare_catalogue.py ../ecspect-next "$catalogue" --ecspect "$ecspect_cli"
+alertr prepare-catalogue ../ecspect-next "$catalogue" --ecspect "$ecspect_cli"
 ```
 
 The native CLI compiles the catalogue once per submitted batch. The cold check of the full 1,230-entry catalogue took 30 minutes on the shared qualification host. Its separate `--validation-timeout` defaults to 3,600 seconds. [Catalogue qualification](../qualification/catalogue-validation.json) A newly committed revision records which check ran. Requesting the catalogue check on an existing revision revalidates the submitted alert and preserves the original publication receipt. A failed requested check stops publication. ECSpect's structural validation does not grade the security significance of a match.

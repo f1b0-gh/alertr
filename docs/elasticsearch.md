@@ -25,7 +25,7 @@ Store the client configuration in an operator-owned file outside version control
 Use a dedicated concrete index. The sync creates it on first use with the checked-in mapping. The Elasticsearch identity needs `view_index_metadata`, `index`, and `read` on that index, plus `create_index` when provisioning it. The PostgreSQL identity needs schema usage and read access to the view. Omit `--pg-service` to use the standard libpq environment. [Index mapping](../schema/elastic-index.json)
 
 ```sh
-uv run --locked --no-env-file python elastic_sink.py \
+alertr elastic-sync \
   --pg-service alertr-read --config "$elastic_client_json" \
   --index alertr-alerts --tenant acme --site north
 ```

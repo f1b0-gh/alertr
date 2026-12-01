@@ -1,0 +1,124 @@
+{
+  "binding": {
+    "tenant": "té",
+    "site_id": "north",
+    "endpoint": "ep",
+    "bucket": "input",
+    "object_key": "raw",
+    "version_id": "v+/.~",
+    "mapping_revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "receipt_sha256": "899ad825d202ccb0b1ccd17c43e0a4302c5648671701cc1e6701160d51cb5436"
+  },
+  "finding": {
+    "format": "detectr.finding-publication/1",
+    "kind": "finding",
+    "tenant": "té",
+    "publication_id": "fe1dd1c636d8f797acee19257d61e2d6d746099d46dc31def3c41d59f1d68ca0",
+    "candidate_id": "8e3b49d9e97557323c602e6342d01f29a82fa1ea607fe5a32c191b92d7ced2d4",
+    "receipt_sha256": "94a15c603585b69d18965690a6170ef10653544dbfbff8ee64560ca644e42145",
+    "source_event_id": "92c0f881cff910420382a27e847b29d41be825bcd871c56991d55e018978a513",
+    "observed_at": "1969-12-31T23:59:59.999999999Z",
+    "event": {
+      "@timestamp": "1969-12-31T23:59:59.999999999Z",
+      "ecspect": {
+        "class": "detection",
+        "activity": "alert"
+      },
+      "event": {
+        "action": "alert",
+        "category": [
+          "intrusion_detection"
+        ],
+        "dataset": "detectr.matches",
+        "id": "fe1dd1c636d8f797acee19257d61e2d6d746099d46dc31def3c41d59f1d68ca0",
+        "kind": "alert"
+      },
+      "rule": {
+        "id": "native—rule"
+      }
+    }
+  },
+  "raw": "{\"kind\":\"security\",\"fields\":{\"SystemTime\":\"1969-12-31T23:59:59.999999999Z\",\"Computer\":\"hôte\",\"EventID\":\"4697\",\"ServiceName\":\"svc\",\"ServiceFileName\":\"d:⌘\",\"EventRecordID\":\"2\"}}\r\n",
+  "raw_receipt": {
+    "receipt": {
+      "version": "normalizr.raw/1",
+      "id": "0000000000000000000000000000000000000000000000000000000000000000",
+      "source": "s3://input/raw?versionId=v%2B%2F.~",
+      "input_sha256": "6743fdb9d9f2e348232aba99e739d48e10a338c2229a8100f462b2e5041ef38d",
+      "input_bytes": 180,
+      "format": "envelope"
+    },
+    "receipt_sha256": "899ad825d202ccb0b1ccd17c43e0a4302c5648671701cc1e6701160d51cb5436"
+  },
+  "match_receipt": "{\"format\":\"detectr.matches/1\",\"mode\":\"streaming\",\"package_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"batch_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"matches\":[{\"event_id\":\"92c0f881cff910420382a27e847b29d41be825bcd871c56991d55e018978a513\",\"rule_id\":\"native—rule\",\"package_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"batch_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}]}\n",
+  "cutoff": "1970-01-01T01:00:00+01:00",
+  "alert": {
+    "@timestamp": "1969-12-31T23:59:59.999999999Z",
+    "ecspect": {
+      "class": "detection",
+      "activity": "alert"
+    },
+    "event": {
+      "action": "alert",
+      "category": [
+        "intrusion_detection"
+      ],
+      "dataset": "detectr.matches",
+      "id": "fe1dd1c636d8f797acee19257d61e2d6d746099d46dc31def3c41d59f1d68ca0",
+      "kind": "alert"
+    },
+    "rule": {
+      "id": "native—rule"
+    },
+    "tenant": "té",
+    "site": {
+      "id": "north"
+    },
+    "host": {
+      "name": "hôte"
+    },
+    "message": "Windows recorded installation of service svc on hôte.",
+    "alertr": {
+      "format": "alertr.alert/1",
+      "evidence_cutoff": "1970-01-01T01:00:00+01:00",
+      "policy": "direct-evidence/1",
+      "outcome": "complete",
+      "authorization": "unresolved",
+      "evidence": {
+        "ingest": {
+          "tenant": "té",
+          "site_id": "north",
+          "endpoint": "ep",
+          "bucket": "input",
+          "object_key": "raw",
+          "version_id": "v+/.~",
+          "mapping_revision": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "receipt_sha256": "899ad825d202ccb0b1ccd17c43e0a4302c5648671701cc1e6701160d51cb5436"
+        },
+        "raw_line": 1,
+        "raw_line_sha256": "ce792e559566c2141aa7053c9f5b4bd3afe5623d2a70931f4b74695d96922e7c",
+        "source_event_id": "92c0f881cff910420382a27e847b29d41be825bcd871c56991d55e018978a513",
+        "match_receipt_sha256": "94a15c603585b69d18965690a6170ef10653544dbfbff8ee64560ca644e42145",
+        "rule_package_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "facts": {
+          "host": "hôte",
+          "windows_event_id": "4697",
+          "record_id": "2",
+          "service": "svc",
+          "executable": "d:⌘"
+        }
+      },
+      "capabilities": [
+        {
+          "capability": "direct_evidence",
+          "status": "verified"
+        },
+        {
+          "capability": "related_change",
+          "status": "disabled"
+        }
+      ],
+      "revision": "1b1023bd8507107bd3667e761a667b3867da806d456805699eb51b8d1ab01df9"
+    }
+  }
+}

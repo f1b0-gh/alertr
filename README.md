@@ -6,6 +6,10 @@ The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned 
 
 At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
 
+## Run Alertr
+
+On Linux, install the Rust toolchain, `pkg-config` and the OpenSSL development headers. Build the processor and qualification tool with `cargo build --locked --bins`. Run `target/debug/alertr --help` for the supported commands. PostgreSQL and Elasticsearch delivery use the native Rust processor. The optional change-ticket GPU service runs Python on its CUDA host. The [triage host and reference policy](docs/triage.md) also run in Alertr. [Deployment and handoff](docs/first-processing.md) · [GPU worker](docs/foundation-executor.md)
+
 ## First capability — finding a related change ticket
 
 For a Windows service installation, the question is *which change ticket could explain this particular job?* The optional WASI executor calls the GPU service for `fdtn-ai/Foundation-Sec-1.1-8B-Instruct`. It receives the observed host, service and executable, and a bounded set of candidate ticket texts. It can nominate one ticket and quote its source passage, or abstain. The original trial used four candidates. [GPU-tested prompt](capabilities/change-ticket/prompt.txt) · [Enable the optional WASI executor](docs/foundation-executor.md)
