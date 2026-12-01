@@ -1,5 +1,7 @@
 # Alertr
 
+[Immutable stream delivery](docs/stream-delivery.md) describes the Alertr destination binding, provisioning and replay protocol for durable stream outboxes.
+
 Pipelinr runs Detectr and hands its native findings to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. Pipelinr tracks the workflow through the acknowledgment Alertr returns after publication. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
 
 The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned at ingest, and the source evidence. Each component owns the data it produces. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)

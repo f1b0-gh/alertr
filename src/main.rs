@@ -26,10 +26,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Deliver a single immutable stream message.
+    StreamDelivery {
+        #[command(subcommand)]
+        operation: alertr::stream::Operation,
+    },
     /// Run one pinned WASI triage policy step.
     Triage(alertr::triage::Args),
     /// Provision the configured destination.
-    Init,
+    Init {
+        /// Provision the immutable stream store on this destination.
+        #[arg(long)]
+        stream: bool,
+    },
     /// Register the trusted tenant and site binding for an acquired object.
     RegisterBinding {
         #[arg(long)]
@@ -64,6 +73,13 @@ fn run(cli: Cli) -> Result<()> {
     let mut out = output.lock();
     let connect = || Store::open(cli.destination.as_deref(), cli.pg_service.as_deref());
     match cli.command {
+        Operation::StreamDelivery { operation } => {
+            codec::require(
+                cli.pg_service.is_none(),
+                "stream delivery requires a SIEM destination profile",
+            )?;
+            writeln!(out, "{}", operation.run(cli.destination.as_deref())?)?;
+        }
         Operation::Triage(args) => {
             let proposal = alertr::triage::run(&args)?;
             serde_json::to_writer(&mut out, &proposal)?;
@@ -94,7 +110,17 @@ fn run(cli: Cli) -> Result<()> {
             )?;
             writeln!(out, "{}", serde_json::to_string(&counts)?)?;
         }
-        Operation::Init => connect()?.init()?,
+        Operation::Init { stream } => {
+            if stream {
+                codec::require(
+                    cli.pg_service.is_none(),
+                    "stream delivery requires a SIEM destination profile",
+                )?;
+                connect()?.init_stream()?;
+            } else {
+                connect()?.init()?;
+            }
+        }
         Operation::RegisterBinding { binding } => {
             let bytes = codec::read(&binding, dispatch::INPUT_LIMIT)?;
             connect()?.register(&serde_json::from_value(codec::parse(&bytes)?)?)?;

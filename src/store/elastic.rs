@@ -76,6 +76,14 @@ impl ElasticStore {
         Ok(())
     }
 
+    pub fn init_stream(&self) -> Result<()> {
+        self.http.ensure_index(
+            &self.raw,
+            include_bytes!("../../schema/stream-elasticsearch.json"),
+            true,
+        )
+    }
+
     pub fn init(&mut self) -> Result<()> {
         for role in [Index::Alerts, Index::State, Index::Bindings] {
             self.verify(role, true)?;

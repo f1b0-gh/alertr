@@ -1,0 +1,6 @@
+{
+  "destination": "postgresql",
+  "connection_string": "host=127.0.0.1 port=25432 user=postgres password=fixture dbname=postgres sslmode=disable",
+  "timeout_ms": 5000,
+  "max_in_flight": 4
+}

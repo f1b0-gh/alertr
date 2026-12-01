@@ -24,7 +24,7 @@ pub(super) struct ClientConfig {
     pub ca_file: Option<PathBuf>,
 }
 
-pub(super) fn valid_index(name: &str, profile: bool) -> bool {
+pub(crate) fn valid_index(name: &str, profile: bool) -> bool {
     let lowercase_or_digit = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     let max = if profile { 128 } else { 255 };
     !name.is_empty()
@@ -61,35 +61,44 @@ pub(super) struct Document {
     term: u64,
 }
 
+pub(crate) fn valid_origin(endpoint: &str, origin: &Url, authenticated: bool) -> bool {
+    let authority = endpoint
+        .split_once("://")
+        .map(|(_, rest)| rest.trim_end_matches('/'));
+    matches!(origin.scheme(), "http" | "https")
+        && origin.has_host()
+        && origin.username().is_empty()
+        && origin.password().is_none()
+        && origin.port() != Some(0)
+        && origin.query().is_none()
+        && origin.fragment().is_none()
+        && origin.path() == "/"
+        && authority.is_some_and(|s| !s.contains(['@', '/', '\\']))
+        && (!authenticated || origin.scheme() == "https")
+}
+pub(crate) fn elastic_headers(
+    key: Option<&str>,
+) -> Result<HeaderMap, reqwest::header::InvalidHeaderValue> {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    if let Some(key) = key {
+        let mut auth = HeaderValue::from_str(&format!("ApiKey {key}"))?;
+        auth.set_sensitive(true);
+        headers.insert(AUTHORIZATION, auth);
+    }
+    Ok(headers)
+}
+
 impl Elastic {
     pub fn new(config: ClientConfig, timeout_ms: u64) -> Result<Self> {
         let origin = Url::parse(&config.endpoint)?;
-        let authority = config
-            .endpoint
-            .split_once("://")
-            .map(|(_, rest)| rest.trim_end_matches('/'));
         ensure!(
-            matches!(origin.scheme(), "http" | "https")
-                && origin.has_host()
-                && origin.username().is_empty()
-                && origin.password().is_none()
-                && origin.port() != Some(0)
-                && origin.query().is_none()
-                && origin.fragment().is_none()
-                && origin.path() == "/"
-                && authority.is_some_and(|s| !s.contains(['@', '/', '\\']))
-                && (config.api_key.is_none() || origin.scheme() == "https")
+            valid_origin(&config.endpoint, &origin, config.api_key.is_some())
                 && (1..=120000).contains(&timeout_ms),
             "invalid Elasticsearch origin, credentials or deadline"
         );
-        let mut headers = HeaderMap::new();
-        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-        if let Some(key) = config.api_key {
-            let mut auth = HeaderValue::from_str(&format!("ApiKey {key}"))
-                .context("invalid API key header")?;
-            auth.set_sensitive(true);
-            headers.insert(AUTHORIZATION, auth);
-        }
+        let headers =
+            elastic_headers(config.api_key.as_deref()).context("invalid API key header")?;
         let mut client = Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())

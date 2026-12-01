@@ -18,19 +18,20 @@ use crate::{
     codec::{Refusal, is_digest, parse, read, require},
 };
 use elastic::ElasticStore;
-use elastic_http::{ClientConfig, Elastic, valid_index};
+use elastic_http::{ClientConfig, Elastic};
+pub(crate) use elastic_http::{elastic_headers, valid_index, valid_origin};
 
 mod elastic;
 mod elastic_http;
 mod pg;
 mod service;
 
-const DEFAULT_DESTINATION: &str = "/etc/alertr/alerts.json";
+pub(crate) const DEFAULT_DESTINATION: &str = "/etc/alertr/alerts.json";
 const CONFIG_LIMIT: usize = 65536;
 
 #[derive(Deserialize)]
 #[serde(tag = "destination", rename_all = "lowercase", deny_unknown_fields)]
-enum Destination {
+pub(crate) enum Destination {
     #[serde(rename = "postgresql")]
     Postgres {
         connection_string: String,
@@ -93,9 +94,12 @@ enum Target {
     Es(ElasticStore),
 }
 
+pub(crate) fn destination(path: &Path) -> Result<Destination> {
+    Ok(serde_json::from_value(parse(&read(path, CONFIG_LIMIT)?)?)?)
+}
+
 fn target(path: &Path) -> Result<Target> {
-    let dest: Destination = serde_json::from_value(parse(&read(path, CONFIG_LIMIT)?)?)?;
-    match dest {
+    match destination(path)? {
         Destination::Postgres {
             connection_string,
             timeout_ms,
@@ -175,6 +179,15 @@ impl Store {
             Backend::Elastic(es) => es.init(),
         }
     }
+    pub fn init_stream(&mut self) -> Result<()> {
+        match &mut self.0 {
+            Backend::Postgres(db) => {
+                Ok(db.batch_execute(include_str!("../schema/stream-postgres.sql"))?)
+            }
+            Backend::Elastic(es) => es.init_stream(),
+        }
+    }
+
     pub fn register(&mut self, b: &Binding) -> Result<()> {
         match &mut self.0 {
             Backend::Postgres(db) => pg::register(db, b),
