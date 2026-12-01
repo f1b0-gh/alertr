@@ -1,10 +1,16 @@
 # Alertr
 
+[Immutable stream delivery](docs/stream-delivery.md) describes the Alertr destination binding, provisioning and replay protocol for durable stream outboxes.
+
 Pipelinr runs Detectr and hands its native findings to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. Pipelinr tracks the workflow through the acknowledgment Alertr returns after publication. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
 
 The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned at ingest, and the source evidence. Each component owns the data it produces. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
 
 At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
+
+## Run Alertr
+
+On Linux, install the Rust toolchain, `pkg-config` and the OpenSSL development headers. Build the processor and qualification tool with `cargo build --locked --bins`. Run `target/debug/alertr --help` for the supported commands. PostgreSQL and Elasticsearch delivery use the native Rust processor. The optional change-ticket GPU service runs Python on its CUDA host. The [triage host and reference policy](docs/triage.md) also run in Alertr. [Deployment and handoff](docs/first-processing.md) · [GPU worker](docs/foundation-executor.md)
 
 ## First capability — finding a related change ticket
 

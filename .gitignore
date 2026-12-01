@@ -2,4 +2,4 @@
 __pycache__/
 .ruff_cache/
 local/
-capabilities/change-ticket/executor/target/
+target/

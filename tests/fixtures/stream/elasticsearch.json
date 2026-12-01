@@ -1,0 +1,8 @@
+{
+  "destination": "elasticsearch",
+  "endpoint": "http://127.0.0.1:29200",
+  "index": "pipelinr-alerts",
+  "api_key": null,
+  "timeout_ms": 5000,
+  "max_in_flight": 4
+}

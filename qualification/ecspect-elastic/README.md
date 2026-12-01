@@ -1,8 +1,8 @@
 # Qualify native ECSpect creates in Elasticsearch
 
-Run this control from the Alertr repository with a sibling ECSpect checkout, Rust 1.99.1, jq, curl and a disposable Elasticsearch instance. `events` is the canonical alert NDJSON emitted by `dispatch.py process`. The control accepts 1–64 distinct findings, up to 256 KiB per alert and 16 MiB per batch. Use a private directory for the retained bodies. [Dispatch and catalogue preparation](../../docs/first-processing.md)
+Run this control from the Alertr repository with a sibling ECSpect checkout, Rust 1.99.1, jq, curl and a disposable Elasticsearch instance. `events` is the canonical alert NDJSON emitted by `alertr process`. The control accepts 1–64 distinct findings, up to 256 KiB per alert and 16 MiB per batch. Use a private directory for the retained bodies. [Dispatch and catalogue preparation](../../docs/first-processing.md)
 
-The probe links to `ecspect-sdk-core` built with the SDK checkout's Cargo.lock. Set `target` to an existing SDK build directory to reuse compiled dependencies. Set `catalogue` to the root staged by Alertr's `prepare_catalogue.py`. For a single public input, run `jq -c . qualification/alert-example.json > "$work/alerts.ndjson"` and set `events="$work/alerts.ndjson"`.
+The probe links to `ecspect-sdk-core` built with the SDK checkout's Cargo.lock. Set `target` to an existing SDK build directory to reuse compiled dependencies. Set `catalogue` to the root staged by Alertr's `alertr prepare-catalogue`. For a single public input, run `jq -c . qualification/alert-example.json > "$work/alerts.ndjson"` and set `events="$work/alerts.ndjson"`.
 
 ```sh
 set -eu

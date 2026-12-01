@@ -1,6 +1,6 @@
 # Optional Foundation-Sec executor
 
-Alertr runs deterministic evidence processing with no model configuration. Omit `--foundation-executor` or use a file containing `{"enabled":false}`. In both cases the processor records `related_change.status = disabled`. The core installation needs only the Python project dependencies.
+Alertr runs deterministic evidence processing with no model configuration. Omit `--foundation-executor` or use a file containing `{"enabled":false}`. In both cases the processor records `related_change.status = disabled`. The core runs as the Rust `alertr` executable.
 
 When explicitly enabled, Alertr sends eligible requests through a pinned Wasmtime executable and a pinned WASI 0.3 HTTP component. The component calls the Foundation-Sec service on the GPU host. Each request contains the observed host, service and executable and up to four eligible ticket IDs and texts from the same tenant and site, available by the evidence cutoff. The endpoint comes from the operator configuration. The command passes an empty environment and grants the guest no filesystem preopens.
 
@@ -54,10 +54,10 @@ A possible related change has no authority to approve the operation, close the a
 
 ## Verify the transport
 
-The qualification command exercises the actual WASI component and GPU service HTTP handler with controlled generation responses. It checks request contents, citation verification, abstention, failure handling and that disabled mode issues zero requests. A separate worker test checks device refusal. These checks do not require model weights.
+Set `ALERTR_WORKER_PYTHON` to a Python interpreter with Pydantic installed for the GPU worker fixture. The qualification command exercises the actual WASI component and GPU service HTTP handler with controlled generation responses. It checks request contents, citation verification, abstention, failure handling and that disabled mode issues zero requests. A separate worker test checks device refusal. These checks do not require model weights.
 
 ```sh
-uv run --locked --no-env-file python qualification/test_wasi.py \
+target/debug/alertr-qualify wasi \
   --runtime "$runtime" --component "$component"
-uv run --locked --no-env-file python -m unittest discover -s qualification -p test_worker.py
+"$ALERTR_WORKER_PYTHON" -m unittest discover -s capabilities/change-ticket/tests -p test_worker.py
 ```

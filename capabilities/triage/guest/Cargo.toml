@@ -1,0 +1,38 @@
+[package]
+name = "detectr-triage-guest"
+version = "0.1.0"
+edition = "2024"
+publish = false
+autotests = false
+
+# Separate portability boundary: no Detectr/RSigma, Python or host dependencies.
+[workspace]
+
+[dependencies]
+serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+thiserror = { version = "=2.0.21", default-features = false }
+
+[lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+unimplemented = "deny"
+
+[profile.release]
+opt-level = 1
+debug = 0
+strip = true
+panic = "abort"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[[example]]
+name = "sandbox-probe"
+path = "tests/sandbox_probe.rs"

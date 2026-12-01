@@ -1,0 +1,274 @@
+use anyhow::{Context, Result};
+use clap::Args;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json, value::RawValue};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    assessment::{
+        Binding, Finding, Ticket, consolidate, instant, prepare_matches, verified_records,
+    },
+    catalogue,
+    codec::{canonical, is_digest, parse, read, require, sha},
+    executor::parse_executor,
+    store::Store,
+};
+
+pub const INPUT_LIMIT: usize = 16 << 20;
+const MAX_FINDINGS: usize = 4096;
+const MAX_OBJECT: usize = 8192;
+const MAX_ARRAY: usize = MAX_FINDINGS * (MAX_OBJECT + 1) + 2;
+
+#[derive(Args)]
+pub struct Process {
+    #[arg(long)]
+    pub workflow_handoff: bool,
+    #[arg(long)]
+    pub handoff_id: Option<String>,
+    #[arg(long)]
+    pub binding: PathBuf,
+    #[arg(long)]
+    pub match_receipt: PathBuf,
+    #[arg(long)]
+    pub raw_receipt: PathBuf,
+    #[arg(long)]
+    pub raw: PathBuf,
+    #[arg(
+        long,
+        required_unless_present = "pipelinr_findings",
+        conflicts_with = "pipelinr_findings"
+    )]
+    pub findings: Option<PathBuf>,
+    #[arg(long, required_unless_present = "findings")]
+    pub pipelinr_findings: Option<PathBuf>,
+    #[arg(long,requires_all=["catalogue","scratch"])]
+    pub ecspect: Option<PathBuf>,
+    #[arg(long, requires = "ecspect")]
+    pub catalogue: Option<PathBuf>,
+    #[arg(long, requires = "ecspect")]
+    pub scratch: Option<PathBuf>,
+    #[arg(long)]
+    pub cutoff: String,
+    #[arg(long)]
+    pub tickets: Option<PathBuf>,
+    #[arg(long)]
+    pub foundation_executor: Option<PathBuf>,
+    #[arg(long,default_value_t=180,value_parser=clap::value_parser!(u64).range(1..=1800))]
+    pub timeout: u64,
+    #[arg(long,default_value_t=3600,value_parser=clap::value_parser!(u64).range(1..=3600))]
+    pub validation_timeout: u64,
+    #[arg(long)]
+    pub predecessors: Option<PathBuf>,
+}
+impl Process {
+    pub fn validate(&self, legacy: bool) -> Result<()> {
+        if self.workflow_handoff {
+            instant(&self.cutoff)?;
+            require(
+                !legacy && self.findings.is_some(),
+                "workflow handoff requires findings and a deployment destination",
+            )?;
+            require(
+                self.handoff_id.as_deref().is_some_and(is_digest),
+                "invalid workflow handoff ID",
+            )?;
+        } else {
+            require(
+                self.handoff_id.is_none(),
+                "handoff ID requires a workflow handoff",
+            )?;
+        }
+        Ok(())
+    }
+}
+fn whitespace(input: &[u8]) -> &[u8] {
+    let n = input
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .count();
+    &input[n..]
+}
+
+/// Return exact UTF-8 object slices for Lookout's payload digests, including field order and escapes.
+pub fn native_objects(data: &[u8]) -> Result<Vec<(Value, &str)>> {
+    require(data.len() <= MAX_ARRAY, "oversized finding array")?;
+    let mut tail = whitespace(
+        whitespace(data)
+            .strip_prefix(b"[")
+            .context("expected a finding array")?,
+    );
+    let mut result = Vec::new();
+    if let Some(after) = tail.strip_prefix(b"]") {
+        require(
+            whitespace(after).is_empty(),
+            "unexpected data after finding array",
+        )?;
+        return Ok(result);
+    }
+    loop {
+        require(
+            tail.starts_with(b"{") && result.len() < MAX_FINDINGS,
+            "invalid or oversized finding batch",
+        )?;
+        let window = &tail[..tail.len().min(MAX_OBJECT)];
+        let mut stream = serde_json::Deserializer::from_slice(window).into_iter::<&RawValue>();
+        let raw = stream.next().context("missing finding object")??.get();
+        result.push((parse(raw.as_bytes())?, raw));
+        tail = whitespace(&tail[raw.len()..]);
+        if let Some(after) = tail.strip_prefix(b"]") {
+            require(
+                whitespace(after).is_empty(),
+                "unexpected data after finding array",
+            )?;
+            break;
+        }
+        tail = whitespace(
+            tail.strip_prefix(b",")
+                .context("expected a finding separator")?,
+        );
+    }
+    Ok(result)
+}
+fn parse_as<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
+    Ok(serde_json::from_value(parse(bytes)?)?)
+}
+fn optional(path: Option<&Path>, limit: usize) -> Result<Option<Vec<u8>>> {
+    path.map(|p| read(p, limit)).transpose()
+}
+
+pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
+    let binding_bytes = read(&args.binding, INPUT_LIMIT)?;
+    let binding: Binding = parse_as(&binding_bytes)?;
+    store.admitted(&binding)?;
+    let mut native = BTreeMap::new();
+    let mut digest = None;
+    let findings: Vec<Finding> = if let Some(path) = &args.findings {
+        if args.workflow_handoff {
+            let bytes = read(path, MAX_ARRAY)?;
+            digest = Some(sha(&bytes));
+            let mut rows = Vec::new();
+            for (value, raw) in native_objects(&bytes)? {
+                let finding: Finding = serde_json::from_value(value)?;
+                require(
+                    native
+                        .insert(finding.publication_id.clone(), raw.to_owned())
+                        .is_none(),
+                    "duplicate finding",
+                )?;
+                rows.push(finding);
+            }
+            rows
+        } else {
+            parse_as(&read(path, INPUT_LIMIT)?)?
+        }
+    } else {
+        let path = args
+            .pipelinr_findings
+            .as_ref()
+            .context("missing finding source")?;
+        let ids: Vec<String> = parse_as(&read(path, INPUT_LIMIT)?)?;
+        require(
+            ids.len() <= MAX_FINDINGS
+                && ids.iter().all(|id| is_digest(id))
+                && ids.iter().collect::<BTreeSet<_>>().len() == ids.len(),
+            "invalid Pipelinr finding IDs",
+        )?;
+        store
+            .findings(&binding.tenant, &ids)?
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<serde_json::Result<_>>()?
+    };
+    let ids: BTreeSet<_> = findings.iter().map(|f| &f.publication_id).collect();
+    require(
+        findings.len() <= MAX_FINDINGS && ids.len() == findings.len(),
+        "duplicate finding or batch limit exceeded",
+    )?;
+    let matches = prepare_matches(&read(&args.match_receipt, INPUT_LIMIT)?)?;
+    require(
+        findings.len() == matches.len(),
+        "incomplete Detectr finding batch",
+    )?;
+    let raw_receipt = read(&args.raw_receipt, INPUT_LIMIT)?;
+    let raw = read(&args.raw, INPUT_LIMIT)?;
+    let records = verified_records(&binding, &parse(&raw_receipt)?, &raw)?;
+    let executor_bytes = optional(args.foundation_executor.as_deref(), 8192)?;
+    let executor = executor_bytes
+        .as_deref()
+        .map(parse_executor)
+        .transpose()?
+        .flatten();
+    let ticket_bytes = if executor.is_some() || args.workflow_handoff {
+        optional(args.tickets.as_deref(), INPUT_LIMIT)?
+    } else {
+        None
+    };
+    let tickets: Vec<Ticket> = match (&executor, &ticket_bytes) {
+        (Some(_), Some(data)) => parse_as(data)?,
+        _ => Vec::new(),
+    };
+    let pred_data = optional(args.predecessors.as_deref(), INPUT_LIMIT)?;
+    let previous: BTreeMap<String, String> = pred_data
+        .as_deref()
+        .map(parse_as)
+        .transpose()?
+        .unwrap_or_default();
+    require(
+        previous
+            .iter()
+            .all(|(id, rev)| ids.contains(id) && is_digest(rev)),
+        "invalid predecessor identity or revision",
+    )?;
+    let receipt = if let Some(job) = &args.handoff_id {
+        let ack = json!({"format":"alertr.workflow-ack/1","handoff_id":job,"findings_sha256":digest,"committed":findings.len()});
+        let inputs = json!({"binding":sha(&binding_bytes),"cutoff":args.cutoff,"match_receipt":matches.digest,
+            "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"executor":executor_bytes.as_deref().map(sha),
+            "tickets":ticket_bytes.as_deref().map(sha),"predecessors":pred_data.as_deref().map(sha),
+            "ecspect":args.ecspect,"catalogue":args.catalogue,"timeout":args.timeout,"validation_timeout":args.validation_timeout});
+        let receipt = json!({"tenant":binding.tenant,"site_id":binding.site_id,"inputs_sha256":sha(&canonical(&inputs)?),"ack":ack});
+        if store.recover_handoff(&receipt, &native)? {
+            return Ok(vec![ack]);
+        }
+        Some(receipt)
+    } else {
+        None
+    };
+    let mut items = findings
+        .iter()
+        .map(|f| {
+            consolidate(
+                f,
+                &binding,
+                &records,
+                &matches,
+                &args.cutoff,
+                &tickets,
+                executor.as_ref(),
+                args.timeout,
+            )
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let report = match (&args.ecspect, &args.catalogue, &args.scratch) {
+        (Some(bin), Some(cat), Some(scratch)) if !items.is_empty() => {
+            json!({"scope":"complete-alert","native_catalogue_checked":true,"native":catalogue::validate(bin,cat,scratch,&items,args.validation_timeout)?})
+        }
+        _ => json!({"scope":"detectr-v1-source-and-custody","native_catalogue_checked":false}),
+    };
+    let positions: BTreeMap<_, _> = findings
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.publication_id.as_str(), i))
+        .collect();
+    items.sort_by(|a, b| a["event"]["id"].as_str().cmp(&b["event"]["id"].as_str()));
+    if let Some(receipt) = receipt {
+        store.commit_handoff(&receipt, &items, &report, &previous, &native)?;
+        Ok(vec![receipt["ack"].clone()])
+    } else {
+        store.persist_batch(&items, &report, &previous)?;
+        items.sort_by_key(|v| v["event"]["id"].as_str().and_then(|id| positions.get(id)));
+        Ok(items)
+    }
+}
