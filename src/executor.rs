@@ -1,20 +1,19 @@
 //! Run the pinned WASI guest with one deadline and bounded, full-duplex pipes.
 use std::{
     fs::{File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read},
     os::{
-        fd::{AsFd, AsRawFd},
+        fd::AsRawFd,
         unix::{fs::OpenOptionsExt, process::CommandExt},
     },
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 
 use anyhow::Result;
 use rustix::{
-    event::{PollFd, PollFlags, Timespec, poll},
-    fs::{OFlags, fcntl_getfl, fcntl_setfl},
+    fs::OFlags,
     process::{Pid, Signal, kill_process_group},
 };
 use serde::Deserialize;
@@ -22,7 +21,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use url::{Host, Url};
 
-use crate::codec::{is_digest, parse, require};
+use crate::{
+    codec::{is_digest, parse, require},
+    subprocess::{CaptureError, communicate, remaining},
+};
 
 const PREAMBLE: &[u8] = b"\0asm\x0d\0\x01\0";
 const MAX_OUTPUT: usize = 32768;
@@ -134,11 +136,15 @@ impl Failure {
 
 type RunResult<T> = Result<T, Failure>;
 
-fn time_left(deadline: Instant) -> RunResult<Duration> {
-    deadline
-        .checked_duration_since(Instant::now())
-        .filter(|d| !d.is_zero())
-        .ok_or(Failure::Timeout)
+impl From<CaptureError> for Failure {
+    fn from(error: CaptureError) -> Self {
+        match error {
+            CaptureError::Deadline => Self::Timeout,
+            CaptureError::OutputLimit => Self::Invalid,
+            CaptureError::Unavailable => Self::Unavailable,
+            CaptureError::Io(e) => Self::Io(e),
+        }
+    }
 }
 
 fn pinned(path: &Path, expected: &str, component: bool, deadline: Instant) -> RunResult<File> {
@@ -160,7 +166,7 @@ fn pinned(path: &Path, expected: &str, component: bool, deadline: Instant) -> Ru
     }
     let mut chunk = [0; 64 * 1024];
     loop {
-        time_left(deadline)?;
+        remaining(deadline)?;
         let n = file.read(&mut chunk)?;
         if n == 0 {
             break;
@@ -177,87 +183,6 @@ fn descriptor(file: &File) -> String {
     // The parent owns both descriptors until the guest exits. Reopening these
     // names in the child cannot resolve a replacement at either configured path.
     format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd())
-}
-
-fn nonblocking(fd: impl AsFd) -> io::Result<()> {
-    let flags = fcntl_getfl(&fd)?;
-    Ok(fcntl_setfl(fd, flags | OFlags::NONBLOCK)?)
-}
-
-fn poll_until(fds: &mut [PollFd<'_>], timeout: Duration) -> RunResult<()> {
-    let timespec = Timespec::try_from(timeout).map_err(|_| Failure::Unavailable)?;
-    match poll(fds, Some(&timespec)) {
-        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
-        Err(error) => Err(Failure::Io(error.into())),
-    }
-}
-
-fn communicate(
-    child: &mut Child,
-    mut payload: &[u8],
-    deadline: Instant,
-) -> RunResult<(Vec<u8>, ExitStatus)> {
-    let mut stdin = child.stdin.take();
-    let mut stdout = child.stdout.take();
-    nonblocking(stdin.as_ref().ok_or(Failure::Unavailable)?)?;
-    nonblocking(stdout.as_ref().ok_or(Failure::Unavailable)?)?;
-    let mut bytes = Vec::new();
-    let mut buf = [0; 8192];
-    loop {
-        let left = time_left(deadline)?;
-        if payload.is_empty() {
-            stdin.take();
-        }
-        if stdin.is_none() && stdout.is_none() {
-            if let Some(status) = child.try_wait()? {
-                return Ok((bytes, status));
-            }
-            poll_until(&mut [], left.min(Duration::from_millis(10)))?;
-            continue;
-        }
-        let mut fds = Vec::with_capacity(2);
-        if let Some(pipe) = &stdin {
-            fds.push(PollFd::new(pipe, PollFlags::OUT))
-        }
-        if let Some(pipe) = &stdout {
-            fds.push(PollFd::new(pipe, PollFlags::IN))
-        }
-        poll_until(&mut fds, left)?;
-        if let Some(pipe) = &mut stdout {
-            match pipe.read(&mut buf) {
-                Ok(0) => {
-                    stdout.take();
-                }
-                Ok(n) => {
-                    if n > MAX_OUTPUT - bytes.len() {
-                        return Err(Failure::Invalid);
-                    }
-                    bytes.extend_from_slice(&buf[..n]);
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        if let Some(pipe) = &mut stdin {
-            match pipe.write(payload) {
-                Ok(0) => return Err(Failure::Unavailable),
-                Ok(n) => payload = &payload[n..],
-                Err(e) if e.kind() == io::ErrorKind::BrokenPipe => {
-                    stdin.take();
-                }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
-                    ) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
 }
 
 impl Executor {
@@ -285,20 +210,17 @@ impl Executor {
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        let (output, status) = match communicate(&mut child, payload, deadline) {
-            Ok(done) => done,
-            Err(error) => {
-                // The leader is still unreaped on every error path. Its group
-                // identity remains reserved while we close descendant-held pipes.
-                let _signal = kill_process_group(Pid::from_child(&child), Signal::KILL);
-                let _fallback = child.kill();
-                child.wait()?;
-                return Err(error);
-            }
-        };
+        let result = communicate(&mut child, payload, deadline, MAX_OUTPUT);
+        if result.is_err() {
+            // The unreaped leader reserves the group identity while we kill descendants.
+            let _signal = kill_process_group(Pid::from_child(&child), Signal::KILL);
+            let _fallback = child.kill();
+        }
+        let status = child.wait()?;
+        let output = result?;
         if !status.success() {
             return Err(Failure::Unavailable);
         }
-        parse(&output).map_err(|_| Failure::Invalid)
+        parse(&output.stdout).map_err(|_| Failure::Invalid)
     }
 }

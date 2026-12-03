@@ -5,4 +5,5 @@ pub mod dispatch;
 pub mod executor;
 pub mod store;
 pub mod stream;
+mod subprocess;
 pub mod triage;

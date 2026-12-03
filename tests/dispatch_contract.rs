@@ -1,4 +1,50 @@
 use alertr::{codec, dispatch::native_objects};
+use clap::Parser;
+
+#[derive(Parser)]
+struct ProcessCli {
+    #[command(flatten)]
+    process: alertr::dispatch::Process,
+}
+
+#[test]
+fn guarded_decision_file_requires_an_independently_supplied_pin() {
+    let args = [
+        "alertr",
+        "--binding",
+        "b",
+        "--match-receipt",
+        "m",
+        "--raw-receipt",
+        "r",
+        "--raw",
+        "data",
+        "--findings",
+        "f",
+        "--cutoff",
+        "1970-01-01T00:00:20Z",
+    ];
+    let pin = "f".repeat(64);
+    for (extra, valid) in [
+        (vec![], true),
+        (vec!["--guarded-decisions", "decisions"], false),
+        (vec!["--guarded-decisions-sha256", &pin], false),
+        (
+            vec![
+                "--guarded-decisions",
+                "decisions",
+                "--guarded-decisions-sha256",
+                &pin,
+            ],
+            true,
+        ),
+    ] {
+        assert_eq!(
+            ProcessCli::try_parse_from(args.into_iter().chain(extra)).is_ok(),
+            valid
+        );
+    }
+}
 
 #[test]
 fn raw_publications_keep_the_exact_lookout_bytes() -> anyhow::Result<()> {

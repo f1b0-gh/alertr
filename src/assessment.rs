@@ -3,6 +3,9 @@ use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike};
+use detectr_finding_contract::{
+    FORMAT as FINDING_FORMAT, candidate_id, native_event, publication_id,
+};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -10,10 +13,12 @@ use sha2::{Digest, Sha256};
 use crate::codec::{canonical, is_digest, parse, require, sha};
 use crate::executor::Executor;
 
+mod guarded;
 mod ticket;
+pub use guarded::GuardedDecisions;
 pub use ticket::ticket_result;
 
-const FINDING_FORMAT: &str = "detectr.finding-publication/1";
+pub(crate) const MAX_FINDINGS: usize = 4096;
 const MAX_BYTES: usize = 16 << 20;
 const MAX_RECORDS: usize = 65536;
 
@@ -190,7 +195,10 @@ pub fn prepare_matches(data: &[u8]) -> Result<Matches> {
         .filter(|s| is_digest(s))
         .context("invalid batch digest")?;
     let rows = receipt["matches"].as_array().context("missing matches")?;
-    require(rows.len() <= 4096, "match batch exceeds finding limit")?;
+    require(
+        rows.len() <= MAX_FINDINGS,
+        "match batch exceeds finding limit",
+    )?;
     let mut rules_by_event = HashMap::<String, HashSet<String>>::new();
     for row in rows {
         require(
@@ -237,6 +245,29 @@ pub struct Records<'a> {
     occurrences: HashMap<String, (usize, &'a [u8])>,
 }
 
+/// Derive raw occurrence IDs using the one-based line number in a bound receipt.
+pub struct RawOccurrenceIds(Sha256);
+
+impl RawOccurrenceIds {
+    pub fn new(tenant: &str, endpoint: &str, receipt_sha256: &str) -> Result<Self> {
+        // Prefix of the compact JSON array. Reuse its SHA state for every occurrence.
+        let mut prefix =
+            serde_json::to_vec(&("alertr.raw-record/1", tenant, endpoint, receipt_sha256))?;
+        prefix.pop();
+        prefix.push(b',');
+        let mut state = Sha256::new();
+        state.update(prefix);
+        Ok(Self(state))
+    }
+
+    pub fn for_line(&self, line: usize) -> String {
+        let mut hash = self.0.clone();
+        hash.update(line.to_string());
+        hash.update(b"]");
+        hex::encode(hash.finalize())
+    }
+}
+
 pub fn verified_records<'a>(
     binding: &'a Binding,
     milestone: &Value,
@@ -272,17 +303,7 @@ pub fn verified_records<'a>(
         "different raw bytes",
     )?;
 
-    // Prefix of the compact JSON array. Reuse its SHA state for every occurrence.
-    let mut prefix = serde_json::to_vec(&(
-        "alertr.raw-record/1",
-        &binding.tenant,
-        &binding.endpoint,
-        &binding.receipt_sha256,
-    ))?;
-    prefix.pop();
-    prefix.push(b',');
-    let mut state = Sha256::new();
-    state.update(prefix);
+    let ids = RawOccurrenceIds::new(&binding.tenant, &binding.endpoint, &binding.receipt_sha256)?;
     let mut remaining = raw;
     let mut occurrences = HashMap::new();
     while !remaining.is_empty() {
@@ -297,10 +318,7 @@ pub fn verified_records<'a>(
             .strip_prefix(b"\r\n")
             .or_else(|| tail.get(1..))
             .unwrap_or_default();
-        let mut hash = state.clone();
-        hash.update(line.to_string());
-        hash.update(b"]");
-        occurrences.insert(hex::encode(hash.finalize()), (line, data));
+        occurrences.insert(ids.for_line(line), (line, data));
     }
     Ok(Records {
         binding,
@@ -355,35 +373,22 @@ fn native_rule<'a>(finding: &'a Finding, matches: &Matches, observed: i128) -> R
         "unbound native match",
     )?;
     let seconds = i64::try_from(observed.div_euclid(1_000_000_000))?;
-    let candidate = (
-        "detectr.advice-candidate/1",
+    let candidate = candidate_id(
         &finding.tenant,
         &matches.package,
         rule,
         &finding.source_event_id,
         seconds,
-    );
-    require(
-        sha(&serde_json::to_vec(&candidate)?) == finding.candidate_id,
-        "candidate ID mismatch",
+        usize::MAX,
     )?;
-    let publication = (
-        FINDING_FORMAT,
-        "finding",
-        &matches.digest,
-        &finding.candidate_id,
-    );
+    require(candidate == finding.candidate_id, "candidate ID mismatch")?;
     require(
-        sha(&serde_json::to_vec(&publication)?) == finding.publication_id,
+        publication_id("finding", &matches.digest, &candidate, usize::MAX)?
+            == finding.publication_id,
         "finding ID mismatch",
     )?;
     require(
-        finding.event
-            == json!({
-                "@timestamp":finding.observed_at, "ecspect":{"class":"detection","activity":"alert"},
-                "event":{"action":"alert","category":["intrusion_detection"],"dataset":"detectr.matches","id":finding.publication_id,"kind":"alert"},
-                "rule":{"id":rule}
-            }),
+        finding.event == native_event(&finding.observed_at, &finding.publication_id, rule),
         "unexpected Detectr event",
     )?;
     Ok(rule)
@@ -440,6 +445,15 @@ pub fn consolidate(
         "evidence":{"ingest":binding,"raw_line":line,"raw_line_sha256":sha(data),"source_event_id":finding.source_event_id,"match_receipt_sha256":matches.digest,"rule_package_sha256":matches.package,"facts":facts},
         "capabilities":[{"capability":"direct_evidence","status":"verified"},optional]
     });
-    alert["alertr"]["revision"] = json!(sha(&canonical(&alert)?));
+    set_revision(&mut alert)?;
     Ok(alert)
+}
+
+fn set_revision(alert: &mut Value) -> Result<()> {
+    alert["alertr"]
+        .as_object_mut()
+        .context("missing alert assessment")?
+        .remove("revision");
+    alert["alertr"]["revision"] = json!(sha(&canonical(alert)?));
+    Ok(())
 }

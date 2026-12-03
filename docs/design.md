@@ -6,7 +6,36 @@ The first processor publishes Windows alerts with their verified raw evidence to
 
 Pipelinr schedules each step and checks its acknowledgment before continuing. Detectr owns the findings and evidence references it produces. Alertr manages those findings and prepares investigations for Lookout. It uses the finding, the decision time, and context the investigating team may read. Its capabilities return evidence and proposed decisions. Alertr consolidates them before dispatching the results to the configured SIEM. In the PostgreSQL deployment, Lookout can read them alongside the original findings.
 
-Alertr is responsible for the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
+For each capability it runs, Alertr defines the investigation question, the inputs a provider may see, and the checks applied to its output. A provider is an implementation of one capability. A deterministic matcher, an instruction model and a future relational model can each be evaluated for a particular task. A good result on ticket retrieval qualifies only that task. An alert ranking or similar-case capability would need its own target and evidence.
+
+### Rule-specific evidence and decisions
+
+Start with the claim the finding asks an analyst to investigate. The Detectr package identifies the required facts, the subjects they must describe and the sources that can establish them. Pipelinr admits the sources and retains their evidence. Detectr checks whether that evidence applies to the occurrence at the evaluation cutoff and, for a supported profile, evaluates the reviewed decision policy. Its `GuardedDecision` records the disposition and reason, the policy and source versions, citations, and any outstanding evidence requests. [Detectr guarded decisions](https://github.com/f1b0-gh/detectr/blob/225804a7aba60b31aabacf5847ca22f9b75e1571/docs/decisions.md#results-and-proposal-verification)
+
+| Investigation question | Evidence and scope of the decision |
+| --- | --- |
+| Did this installed service execute without authorization? | The Scenar replay checked for a launch or explicit block attributable to this installation and a trusted change decision covering the same operation. A block settles the execution question. The attempted installation can still matter to a persistence investigation. A launch with unknown approval remains open for review. |
+| Was this LSASS access an approved diagnostic operation? | Detectr's diagnostic profile checks the accessing process, approval of its binary for diagnostic use, the asset's criticality and authorization for this exact access. [Worked LSASS example](#publishing-an-lsass-access-assessment) |
+
+**Current service-install assessment.** Alertr verifies the Windows 4697 registration, can publish a cited **Possible related change**, and records authorization as `unresolved`. The execution and authorization checks above ran against archived Scenar sources. Production integration requires a reviewed Detectr service policy, execution evidence attributable to the installation, and a trusted link from that operation to its work order and effective change decision. [Current alert contract](first-processing.md#object-and-identity) · [Authorization evidence](#what-can-establish-authorization)
+
+**Guarded decision handoff.** A trusted caller can supply Alertr with a decision bundle and the digest from the workflow's admission record. Alertr checks the finding identity, tenant, ingest-bound site and evidence cutoff before including the decision and its citations in an alert revision. A later assessment can produce a successor revision. Lookout could show what was observed, which facts support or contradict the policy requirements, and what remains unknown. Closing a case is a separate action with its own qualification. [Processor contract](first-processing.md#attach-a-guarded-decision)
+
+#### Publishing an LSASS access assessment
+
+In Detectr's synthetic fixture for tenant `acme`, process `process-1` on asset `asset-1` accessed `lsass.exe`. The fixture uses `e1` as the event ID, the event's `activity.id` and the subject of the approval record. The end-to-end Alertr test uses the occurrence ID derived from the ingest binding and raw line number in all three places and runs Detectr's existing diagnostic policy. Alertr checks that the decision names the published finding's source occurrence and attaches the decision and its citations to that finding's revision. The same check applies to other single-occurrence rules. [Alertr integration test](../tests/guarded_decision.rs) · [Source event](https://github.com/f1b0-gh/detectr/blob/225804a7aba60b31aabacf5847ca22f9b75e1571/examples/process-pivot-batch.json) · [Alertr alert identity](first-processing.md#object-and-identity)
+
+For the approved fixture, Lookout could show **LSASS access observed · Approved diagnostic exception**. At the fixture's evaluation cutoff of `20`, Detectr returned `dismiss` under revision `1` of the `reviewed-process-pivot` policy. Alertr preserves four citations with that disposition. An analyst could follow `process-record` to the executable hash, `binary-record` to the diagnostic approval for that hash, `asset-record` to the required criticality of 3, and `activity-record` to the authorization for `e1`. [Reviewed fixture policy](https://github.com/f1b0-gh/detectr/blob/225804a7aba60b31aabacf5847ca22f9b75e1571/examples/guidance/lsass/policy.json) · [Cited source records](https://github.com/f1b0-gh/detectr/blob/225804a7aba60b31aabacf5847ca22f9b75e1571/examples/decision-snapshots.json)
+
+The same observed access yields different assessments when one piece of evidence changes.
+
+| Change to the fixture | Detectr disposition | What Alertr would publish for the analyst |
+| --- | --- | --- |
+| The binary approval source is missing | `needs_evidence` | Binary approval is outstanding. The pending request identifies the hash established by the process record. |
+| The activity approval names another occurrence | `inconclusive` | Authorization for `e1` is unresolved. The available approval applies to a different access. |
+| The authority explicitly denies activity `e1` | `escalate` | Authorization was denied for this access. The decision cites the contrary activity record. |
+
+These are alternative fixture cases for one observation. In each, Alertr's role would be to publish the finding, the scoped disposition and its evidence. A SIEM case closure would require a separately qualified action. [Executable LSASS cases and expected outcomes](https://github.com/f1b0-gh/detectr/blob/225804a7aba60b31aabacf5847ca22f9b75e1571/examples/guidance/lsass/qualification.md)
 
 ### Site identity at ingest
 
