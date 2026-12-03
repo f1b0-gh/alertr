@@ -188,7 +188,7 @@ fn pumps_stdin_and_stdout_together_at_the_response_byte_boundary() -> Result<()>
     let padding = 32768 - suffix.len();
     let count = dir.path().join("input-length");
     let commands = format!(
-        "head -c {padding} /dev/zero | tr '\\000' ' '\nwc -c > '{}'\nprintf '%s' '{suffix}'",
+        "head -c 32769 /dev/zero >&2\nhead -c {padding} /dev/zero | tr '\\000' ' '\nwc -c > '{}'\nprintf '%s' '{suffix}'",
         count.display()
     );
     let executor = parse_enabled(&script(dir.path(), &commands)?)?;

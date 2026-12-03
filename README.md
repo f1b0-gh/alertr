@@ -10,7 +10,7 @@ At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 
 
 ## Run Alertr
 
-On Linux, install the Rust toolchain, `pkg-config` and the OpenSSL development headers. Build the processor and qualification tool with `cargo build --locked --bins`. Run `target/debug/alertr --help` for the supported commands. PostgreSQL and Elasticsearch delivery use the native Rust processor. The optional change-ticket GPU service runs Python on its CUDA host. The [triage host and reference policy](docs/triage.md) also run in Alertr. [Deployment and handoff](docs/first-processing.md) · [GPU worker](docs/foundation-executor.md)
+On Linux, install the Rust toolchain, `pkg-config` and the OpenSSL development headers. Check out Detectr alongside Alertr at `../detectr` for its versioned finding contract. The LSASS integration test also uses Detectr's native test dependencies. Build the processor and qualification tool with `cargo build --locked --bins`. Run `target/debug/alertr --help` for the supported commands. PostgreSQL and Elasticsearch delivery use the native Rust processor. The optional change-ticket GPU service runs Python on its CUDA host. The [triage host and reference policy](docs/triage.md) also run in Alertr. [Deployment and handoff](docs/first-processing.md) · [GPU worker](docs/foundation-executor.md)
 
 ## First capability — finding a related change ticket
 

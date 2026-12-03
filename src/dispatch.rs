@@ -9,7 +9,8 @@ use std::{
 
 use crate::{
     assessment::{
-        Binding, Finding, Ticket, consolidate, instant, prepare_matches, verified_records,
+        Binding, Finding, GuardedDecisions, MAX_FINDINGS, Ticket, consolidate, instant,
+        prepare_matches, verified_records,
     },
     catalogue,
     codec::{canonical, is_digest, parse, read, require, sha},
@@ -18,7 +19,6 @@ use crate::{
 };
 
 pub const INPUT_LIMIT: usize = 16 << 20;
-const MAX_FINDINGS: usize = 4096;
 const MAX_OBJECT: usize = 8192;
 const MAX_ARRAY: usize = MAX_FINDINGS * (MAX_OBJECT + 1) + 2;
 
@@ -54,6 +54,12 @@ pub struct Process {
     pub cutoff: String,
     #[arg(long)]
     pub tickets: Option<PathBuf>,
+    /// Bundle of single-occurrence Detectr decisions admitted by the workflow.
+    #[arg(long, requires = "guarded_decisions_sha256")]
+    pub guarded_decisions: Option<PathBuf>,
+    /// Expected digest of the complete bundle from the trusted admission record.
+    #[arg(long, requires = "guarded_decisions")]
+    pub guarded_decisions_sha256: Option<String>,
     #[arg(long)]
     pub foundation_executor: Option<PathBuf>,
     #[arg(long,default_value_t=180,value_parser=clap::value_parser!(u64).range(1..=1800))]
@@ -187,6 +193,15 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
         findings.len() <= MAX_FINDINGS && ids.len() == findings.len(),
         "duplicate finding or batch limit exceeded",
     )?;
+    let guarded = match (&args.guarded_decisions, &args.guarded_decisions_sha256) {
+        (None, None) => None,
+        (Some(path), Some(pin)) => {
+            let bundle = GuardedDecisions::admit(&read(path, INPUT_LIMIT)?, pin)?;
+            bundle.check_batch(&binding, &ids)?;
+            Some(bundle)
+        }
+        _ => anyhow::bail!("guarded decisions require a file and an admitted digest"),
+    };
     let matches = prepare_matches(&read(&args.match_receipt, INPUT_LIMIT)?)?;
     require(
         findings.len() == matches.len(),
@@ -224,10 +239,14 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
     )?;
     let receipt = if let Some(job) = &args.handoff_id {
         let ack = json!({"format":"alertr.workflow-ack/1","handoff_id":job,"findings_sha256":digest,"committed":findings.len()});
-        let inputs = json!({"binding":sha(&binding_bytes),"cutoff":args.cutoff,"match_receipt":matches.digest,
+        let mut inputs = json!({"binding":sha(&binding_bytes),"cutoff":args.cutoff,"match_receipt":matches.digest,
             "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"executor":executor_bytes.as_deref().map(sha),
             "tickets":ticket_bytes.as_deref().map(sha),"predecessors":pred_data.as_deref().map(sha),
             "ecspect":args.ecspect,"catalogue":args.catalogue,"timeout":args.timeout,"validation_timeout":args.validation_timeout});
+        // Jobs submitted before the optional handoff keep their original replay identity.
+        if let Some(pin) = &args.guarded_decisions_sha256 {
+            inputs["guarded_decisions_sha256"] = json!(pin);
+        }
         let receipt = json!({"tenant":binding.tenant,"site_id":binding.site_id,"inputs_sha256":sha(&canonical(&inputs)?),"ack":ack});
         if store.recover_handoff(&receipt, &native)? {
             return Ok(vec![ack]);
@@ -239,7 +258,7 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
     let mut items = findings
         .iter()
         .map(|f| {
-            consolidate(
+            let mut alert = consolidate(
                 f,
                 &binding,
                 &records,
@@ -248,7 +267,14 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
                 &tickets,
                 executor.as_ref(),
                 args.timeout,
-            )
+            )?;
+            if let Some(bundle) = guarded
+                .as_ref()
+                .filter(|bundle| bundle.contains(&f.publication_id))
+            {
+                bundle.attach(&mut alert)?;
+            }
+            Ok(alert)
         })
         .collect::<Result<Vec<_>>>()?;
     let report = match (&args.ecspect, &args.catalogue, &args.scratch) {

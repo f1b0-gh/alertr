@@ -243,12 +243,30 @@ fn bounded_combined_pipes_deadline_and_descendant_cleanup() -> TestResult<()> {
         )
     };
     assert_eq!(run("cat", b"hello", 1000, 64)?, b"hello");
+    for (ending, expected) in [("exit 7", 7), ("kill -TERM $$", -15)] {
+        let script = format!("printf out; printf err >&2; {ending}");
+        let error = run(&script, b"", 1000, 6)
+            .err()
+            .context("expected runtime failure")?;
+        assert_eq!(error.code(), "runtime_failed");
+        let failure = error
+            .source
+            .as_ref()
+            .and_then(|cause| cause.downcast_ref::<RuntimeFailure>())
+            .context("missing runtime diagnostics")?;
+        assert_eq!(failure.status, expected);
+        assert_eq!(failure.stderr(), b"err");
+    }
     assert_eq!(
         refusal(run("printf 'abcd'; printf 'efgh' >&2", b"", 1000, 7))?,
         "output_limit"
     );
     assert_eq!(
         refusal(run("sleep 30", &[1; 100_000], 100, 64))?,
+        "deadline"
+    );
+    assert_eq!(
+        refusal(run("exec 0<&- 1>&- 2>&-; sleep 30", b"", 100, 64))?,
         "deadline"
     );
     assert_eq!(refusal(run("sleep 30 & exit 0", b"", 100, 64))?, "deadline");

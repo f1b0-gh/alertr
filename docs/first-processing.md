@@ -13,11 +13,18 @@ The root fields `@timestamp`, `ecspect`, `event` and `rule` come directly from t
 | `@timestamp`, `rule.id`, `host.name`, `message` | Native observation time, matched rule, observed host and a readable statement of the source evidence. |
 | `alertr.evidence` | The versioned object and mapping, raw line and checksum, native source event, match receipt and package hashes. For a Security 4697 observation the facts include the registered service name and executable. |
 | `alertr.capabilities` | Each capability’s outcome. A verified ticket nomination carries a candidate ID, revision, source digest and verbatim passage. |
-| `alertr.authorization` | `unresolved`. An installation record and a possible related change are insufficient to establish approval. |
+| `alertr.guarded_decision`, `alertr.guarded_decisions_sha256` | Optional complete Detectr decision, including its citations and remaining requests, and the digest of the admitted handoff that supplied it. |
+| `alertr.authorization` | The direct-evidence assessment reports `unresolved`. A separately admitted policy disposition appears in `alertr.guarded_decision`. |
 | `alertr.evidence_cutoff`, `alertr.policy`, `alertr.outcome` | Latest eligible evidence time, consolidation policy, and whether processing was complete or partial. |
 | `alertr.format`, `alertr.revision` | Contract `alertr.alert/1` and SHA-256 of compact, sorted-key, UTF-8 alert JSON before adding the revision field. |
 
 `alertr.*` belongs to the application. Detectr's candidate identity includes the tenant. Both destinations preserve finding IDs, assign increasing generations and check the predecessor before advancing a finding. Lookout can join PostgreSQL results on `(tenant, event.id)`. In Elasticsearch the document ID is `event.id`.
+
+### Attach a guarded decision
+
+The trusted caller can pass `--guarded-decisions FILE --guarded-decisions-sha256 PIN` to `alertr process`. Obtain the expected SHA-256 from the independent admission record that binds Detectr's guarded output to the finding and site. A digest supplied by the worker alongside its proposal establishes only that the bytes match. If an admission workflow accepts proposals, Detectr provides `GuardedDecision::verify_proposal` to check them against the decision recomputed from admitted inputs.
+
+The JSON file has `format` equal to `alertr.guarded-decisions/1`, the ingest-bound `tenant` and `site_id`, and a `decisions` object keyed by Detectr finding publication ID. Each value is the complete `detectr.guarded-decision/1` object. A bundle can cover a subset of a finding batch. Alertr checks the tenant, site, publication, rule, package digest, single source occurrence and evaluation cutoff before publishing. Version 1 accepts cutoffs exactly representable in Detectr's whole Unix seconds. A workflow replay also binds the bundle digest. Deliver a changed decision as a successor with the current revision as predecessor. Run `cargo test --locked --test guarded_decision` to exercise the LSASS guard and occurrence binding locally. [Worked LSASS example](design.md#publishing-an-lsass-access-assessment)
 
 ## Choose the deployment SIEM
 

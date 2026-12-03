@@ -133,15 +133,10 @@ pub(crate) fn run(archive_run: &Path, detectr: &Path, out: &Path) -> Result<Valu
     let mut events = Vec::new();
     let mut ids = Vec::new();
     let mut latest = None;
+    let occurrences = alertr::assessment::RawOccurrenceIds::new(TENANT, ENDPOINT, receipt_hash)?;
     for (offset, row) in ndjson(&raw)?.into_iter().enumerate() {
         let line = offset + 1;
-        let id = sha(&serde_json::to_vec(&json!([
-            "alertr.raw-record/1",
-            TENANT,
-            ENDPOINT,
-            receipt_hash,
-            line
-        ]))?);
+        let id = occurrences.for_line(line);
         let kind = string(&row["kind"])?;
         let category = match kind {
             "security" => "service_installation",
