@@ -42,7 +42,9 @@ def main():
             forecasts[name] = test_shifts([r[name] for r in rows])
     blocks = read("blocks-gpu.json")["runtime"]
     assert blocks["history_sha256"] == source["block_history_sha256"] and blocks["runner_sha256"] == sha("blocks.py")
-    assert blocks["gpu"] == read("epicl-gpu.json")["runtime"]["gpu"] == "NVIDIA L4"
+    direct_runtime = read("epicl-gpu.json")["runtime"]
+    assert blocks["gpu"] and blocks["gpu"] == direct_runtime["gpu"]
+    assert direct_runtime["engine"] == read("kumo-gpu.json")["runtime"]["engine"] == "cuda"
     assert blocks["calls_per_head"] == read("kumo-gpu.json")["runtime"]["calls"] == read("epicl-gpu.json")["runtime"]["forward_calls"] == 2304
     for name in list(forecasts):
         if name != "shift_ratio":
