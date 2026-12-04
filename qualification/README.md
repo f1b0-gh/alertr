@@ -14,6 +14,8 @@ target/debug/alertr-qualify workflow-delivery \
   --pipelinr "$pipelinr_binary" --out "$new_private_directory"
 ```
 
+The model replays also cover which investigation leads to show and how many incident-review slots to reserve during a shift. [Model replay results](model-replay.md) · [Duty lead example](shift-capacity/README.md)
+
 ## First dispatch inputs
 
 The named Jujutsu workspace `first-detectr-dispatch` started at `72c1ae84dea4aed7d9e32bc6cd0e05d2c3dd2b32`. Scenar office 9325011 produced four raw Windows records. The S3 experiment acquired the original version from bucket `incoming-acme-a` on endpoint `qualified-s3` for tenant `acme`. Its first operator map assigned the bucket to `north`. The native Pipelinr verifier authenticated the original raw collection before the projection read its records. [Acquisition evidence](../docs/raw-bucket-site.md)
