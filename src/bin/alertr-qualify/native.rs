@@ -130,89 +130,7 @@ pub(crate) fn run(archive_run: &Path, detectr: &Path, out: &Path) -> Result<Valu
     save(out.join("binding.json"), &binding)?;
     fs::write(out.join("raw.ndjson"), &raw)?;
     fs::copy(receipt_file, out.join("raw-receipt.json"))?;
-    let mut events = Vec::new();
-    let mut ids = Vec::new();
-    let mut latest = None;
-    let occurrences = alertr::assessment::RawOccurrenceIds::new(TENANT, ENDPOINT, receipt_hash)?;
-    for (offset, row) in ndjson(&raw)?.into_iter().enumerate() {
-        let line = offset + 1;
-        let id = occurrences.for_line(line);
-        let kind = string(&row["kind"])?;
-        let category = match kind {
-            "security" => "service_installation",
-            "sysmon" => "process_creation",
-            _ => anyhow::bail!("unknown source kind"),
-        };
-        let mut fields = row["fields"].clone();
-        ensure!(
-            object(&fields)?.values().all(Value::is_string),
-            "invalid source field"
-        );
-        let ts = nanos(&fields["SystemTime"])?;
-        fields["detectr.timestamp_ns"] = json!(ts);
-        let at = ts.div_euclid(1_000_000_000);
-        latest = Some(latest.map_or(at, |n: i64| n.max(at)));
-        events.push(json!({
-            "id": id,
-            "at": at,
-            "logsource": {"product": "windows", "category": category, "service": kind},
-            "fields": fields
-        }));
-        ids.push(json!({"line": line, "source_event_id": id, "timestamp_ns": ts}));
-    }
-    save(out.join("lines.json"), &json!(ids))?;
-    let batch = out.join("batch.json");
-    let package = out.join("package.json");
-    save(
-        &batch,
-        &json!({
-            "format": "detectr.batch/1",
-            "tenant": TENANT,
-            "evaluated_at": latest.context("empty batch")?+1,
-            "events": events
-        }),
-    )?;
-    save(
-        &package,
-        &json!({
-            "format": "detectr.package/1",
-            "id": RULE,
-            "revision": "v1",
-            "mode": "streaming",
-            "rules": RULE_TEXT,
-            "checks": []
-        }),
-    )?;
-    let matched = output(
-        child(detectr, 180).arg("match").arg(&package).arg(&batch),
-        "detectr match",
-    )?;
-    let matched_path = out.join("match-receipt.json");
-    fs::write(&matched_path, &matched)?;
-    let published = output(
-        child(detectr, 180)
-            .arg("finding-publications")
-            .arg(matched_path)
-            .arg(sha(&matched))
-            .arg(&batch),
-        "finding-publications",
-    )?;
-    let findings = parse(&published)?;
-    let expected = by_id(&ids[..ids.len().min(2)], "/source_event_id")?;
-    let actual = by_id(array(&findings)?, "/source_event_id")?;
-    ensure!(
-        parse(&matched)?["processed"] == 4
-            && object(&actual)?.len() == 2
-            && object(&expected)?.len() == 2,
-        "expected two findings from four records"
-    );
-    for (id, f) in object(&actual)? {
-        ensure!(
-            expected[id]["timestamp_ns"] == nanos(&f["observed_at"])?,
-            "native observation timestamp changed"
-        );
-    }
-    fs::write(out.join("findings.json"), published)?;
+    let (events, findings) = publish(detectr, out, &raw, &binding, 4)?;
     let tickets = json!([
         {
             "id": "CHG-LAB-01",
@@ -258,4 +176,102 @@ pub(crate) fn run(archive_run: &Path, detectr: &Path, out: &Path) -> Result<Valu
         "findings": array(&findings)?.len(),
         "files": files
     }))
+}
+
+/// Publish the first two matching Windows service records in a native qualification batch.
+pub(super) fn publish(
+    detectr: &Path,
+    out: &Path,
+    raw: &[u8],
+    binding: &Value,
+    records: usize,
+) -> Result<(Vec<Value>, Value)> {
+    let tenant = string(&binding["tenant"])?;
+    let endpoint = string(&binding["endpoint"])?;
+    let receipt_hash = string(&binding["receipt_sha256"])?;
+    let mut events = Vec::new();
+    let mut ids = Vec::new();
+    let mut latest = None;
+    let occurrences = alertr::assessment::RawOccurrenceIds::new(tenant, endpoint, receipt_hash)?;
+    for (offset, row) in ndjson(raw)?.into_iter().enumerate() {
+        let line = offset + 1;
+        let id = occurrences.for_line(line);
+        let kind = string(&row["kind"])?;
+        let category = match kind {
+            "security" => "service_installation",
+            "sysmon" => "process_creation",
+            _ => anyhow::bail!("unknown source kind"),
+        };
+        let mut fields = row["fields"].clone();
+        ensure!(
+            object(&fields)?.values().all(Value::is_string),
+            "invalid source field"
+        );
+        let ts = nanos(&fields["SystemTime"])?;
+        fields["detectr.timestamp_ns"] = json!(ts);
+        let at = ts.div_euclid(1_000_000_000);
+        latest = Some(latest.map_or(at, |n: i64| n.max(at)));
+        events.push(json!({
+            "id": id,
+            "at": at,
+            "logsource": {"product": "windows", "category": category, "service": kind},
+            "fields": fields
+        }));
+        ids.push(json!({"line": line, "source_event_id": id, "timestamp_ns": ts}));
+    }
+    save(out.join("lines.json"), &json!(ids))?;
+    let batch = out.join("batch.json");
+    let package = out.join("package.json");
+    save(
+        &batch,
+        &json!({
+            "format": "detectr.batch/1",
+            "tenant": tenant,
+            "evaluated_at": latest.context("empty batch")?+1,
+            "events": events
+        }),
+    )?;
+    save(
+        &package,
+        &json!({
+            "format": "detectr.package/1",
+            "id": RULE,
+            "revision": "v1",
+            "mode": "streaming",
+            "rules": RULE_TEXT,
+            "checks": []
+        }),
+    )?;
+    let matched = output(
+        child(detectr, 180).arg("match").arg(&package).arg(&batch),
+        "detectr match",
+    )?;
+    let matched_path = out.join("match-receipt.json");
+    fs::write(&matched_path, &matched)?;
+    let published = output(
+        child(detectr, 180)
+            .arg("finding-publications")
+            .arg(matched_path)
+            .arg(sha(&matched))
+            .arg(&batch),
+        "finding-publications",
+    )?;
+    let findings = parse(&published)?;
+    let expected = by_id(&ids[..ids.len().min(2)], "/source_event_id")?;
+    let actual = by_id(array(&findings)?, "/source_event_id")?;
+    ensure!(
+        parse(&matched)?["processed"] == records
+            && events.len() == records
+            && object(&actual)?.len() == 2
+            && object(&expected)?.len() == 2,
+        "unexpected record or finding count"
+    );
+    for (id, f) in object(&actual)? {
+        ensure!(
+            expected[id]["timestamp_ns"] == nanos(&f["observed_at"])?,
+            "native observation timestamp changed"
+        );
+    }
+    fs::write(out.join("findings.json"), published)?;
+    Ok((events, findings))
 }

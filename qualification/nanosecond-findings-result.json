@@ -1,0 +1,30 @@
+{
+  "postgres_version": "19.0 (Debian 19.0-2.pgdg13+1)",
+  "elasticsearch_version": "9.5.6",
+  "detectr_sha256": "b1318d0d02f4361ab533fa720676c41bd47b060ab3c7a53d71fc6a3d460a8f8c",
+  "alertr_sha256": "d043ae9aa6d266e28bb8f33893a02fa17a48c84bed945e4dd6aa33f1bf7acd94",
+  "observations": [
+    {
+      "timestamp_ns": "1791540000123456789",
+      "observed_at": "2026-10-09T10:00:00.123456789Z",
+      "publication_id": "1afc3350eca0a6fe13516ba93d166171e260e888d4b88a5d60b462ff38317fac",
+      "candidate_id": "842aabbe8b3e475b6d9553eb8d48d42a0c0b404eff701b3a5d94b97daf7c67e7",
+      "source_event_id": "997cae9732c2ae13e41c183abf69a564dc6143d56b5cd8895a8a656edbed8097",
+      "raw_line": 1,
+      "raw_line_sha256": "0a216a06c374613b60f81be20f648a79f6ce456bf16093d930de4678b3f42a07",
+      "alert_sha256": "5623fe269eba6d922894bfc1984a176a6c33d30f5b858515075a5e787adabe8c"
+    },
+    {
+      "timestamp_ns": "1791540000123456790",
+      "observed_at": "2026-10-09T10:00:00.12345679Z",
+      "publication_id": "ec3a20f21f8ae4e696693c21d78436961ca98c3c1a89b171ea8011966e9c407d",
+      "candidate_id": "08966f30bef218cb47cf89d717d61bb760cc74fefaa86025189e91ba84f7cc35",
+      "source_event_id": "85af577ea07d41becbc2548189c042edb15cf3b33bb1cc39aaa04e5f72ea2c82",
+      "raw_line": 2,
+      "raw_line_sha256": "e1b40fc8e774d5ca00b57bc15f4933e4e33c6e94ac0622223b1005d02135b94c",
+      "alert_sha256": "c50cb44064aa72755c4f4ad2953c31e939dc8a3570a41df98ab757a4f642857a"
+    }
+  ],
+  "range_hit_count": 1,
+  "match_receipt_sha256": "970b2a17fb50df8b836f1d93fe08d29cb3a9aef34d11dc0b382075735cb0bd51"
+}
