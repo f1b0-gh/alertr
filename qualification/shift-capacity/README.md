@@ -14,6 +14,8 @@ The third cohort contained 64 organizations outside the first two studies. Each 
 | Rule + Kumo | 2,186 | 12,674 | 12.0% (95% interval 8.1% to 15.4%) |
 | Rule + EpICL | 2,167 | 12,783 | 11.7% (95% interval 8.2% to 14.8%) |
 
+Compared with the local rule, Kumo's blend left **242 fewer incidents above planned capacity and 1,832 fewer slots unused**. EpICL's blend left **261 fewer incidents above capacity and 1,723 fewer slots unused**. For a duty lead, the first figure measures how many arriving cases the plan leaves uncovered. The second counts slots the team could keep available for other work. These are totals across different shifts. In a live trial, actual queue waits, staff time and overtime would have to be measured separately.
+
 Each blend improved cost in 55 of 64 sites. The paired interval for Kumo's advantage over EpICL went from 1.0% worse to 1.8% better. All three cohorts shared the same calendar week. GUIDE supplies incident counts, while the staffing schedule, handling times and actual wait for review are unknown. A team trial could record its available slots, each forecast and actual arrivals before using the recommendation to change assignments. This repository publishes an offline replay. [Scores and intervals](scores.json) · [Frozen protocol](protocol.md)
 
 ## Why compare two models?
