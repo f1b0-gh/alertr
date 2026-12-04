@@ -1,27 +1,40 @@
 # Alertr
 
-[Immutable stream delivery](docs/stream-delivery.md) describes the Alertr destination binding, provisioning and replay protocol for durable stream outboxes.
+Alertr helps security analysts decide which detections need a response. A rule that flags a new Windows service can fire during routine maintenance or when an intruder installs software. Alertr checks each match from Detectr, the rule engine, against the original event. The analyst gets one alert in Lookout or Elastic Security with the verified facts, their sources, and the questions still open.
 
-Pipelinr runs Detectr and hands its native findings to Alertr. Alertr verifies the evidence, consolidates the alert and writes it to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security. Configure the destination once, in Alertr’s `/etc/alertr/alerts.json`. Pipelinr tracks the workflow through the acknowledgment Alertr returns after publication. [Configure delivery](docs/first-processing.md#choose-the-deployment-siem)
+## What an analyst can learn from an alert
 
-The canonical ECSpect alert preserves Detectr’s finding ID, the site assigned at ingest, and the source evidence. Each component owns the data it produces. Grouping cases, ranking work and closing false positives remain separate capabilities to qualify. [Consolidation and publication](docs/design.md#consolidation-and-publication)
+**What happened?** Windows recorded the installation of the `AshLogRotate` service on `FILE-01.office.example`. The alert identifies the registered executable as `C:\Windows\System32\ashlogrotate.exe` and names the rule that matched. The line number and checksum let an analyst trace the finding back to the source record. [Read the example alert](qualification/alert-example.json)
 
-At ingest, Pipelinr must set `site.id` from a static mapping of the incoming S3 bucket within the tenant. Alertr uses that binding throughout triage and requires any future case grouping to link observations of the same operation at that site. [Ingest contract](docs/design.md#site-identity-at-ingest) · [Case membership](docs/design.md#case-membership-within-a-site)
+**Was this planned maintenance?** If change-ticket lookup is enabled, Alertr can suggest a **Possible related change** and quote the relevant ticket passage. Two jobs can update the same service on the same host. Authorization stays **unresolved** until independent evidence, such as a deployment receipt, ties this installation to an approved work order. [How ticket suggestions are checked](docs/foundation-executor.md#what-the-analyst-sees)
+
+**What changes when more evidence arrives?** Consider a diagnostic tool accessing the Windows authentication process (`lsass.exe`). In the worked example, Detectr requests more evidence when the tool's approval record is missing and calls for escalation when a record explicitly denies that access. Alertr can publish each assessment and its citations under the same finding ID, so the analyst can see why the decision changed. [Worked LSASS example](docs/design.md#publishing-an-lsass-access-assessment)
+
+Grouping related findings into cases, prioritizing the review queue, and automatically closing false positives are planned capabilities. [Investigation roadmap](docs/design.md#preparing-investigations)
+
+## How an alert reaches the analyst
+
+1. **Pipelinr assigns the site.** When it reads an incoming S3 object, it looks up the bucket in the tenant's configured site map. The finding keeps that site assignment on replay.
+2. **Detectr matches a rule.** It produces a finding that identifies the rule and the source event. Pipelinr hands the findings and supporting evidence to Alertr.
+3. **Alertr verifies and publishes.** It checks each finding against the original records and includes the results of any enabled checks. It writes the resulting alert to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security, then acknowledges the batch so Pipelinr can mark the job complete.
+
+[Site assignment](docs/raw-bucket-site.md) · [Alert fields and delivery](docs/first-processing.md) · [End-to-end delivery results](qualification/README.md)
 
 ## Run Alertr
 
-On Linux, install the Rust toolchain, `pkg-config` and the OpenSSL development headers. Check out Detectr alongside Alertr at `../detectr` for its versioned finding contract. The LSASS integration test also uses Detectr's native test dependencies. Build the processor and qualification tool with `cargo build --locked --bins`. Run `target/debug/alertr --help` for the supported commands. PostgreSQL and Elasticsearch delivery use the native Rust processor. The optional change-ticket GPU service runs Python on its CUDA host. The [triage host and reference policy](docs/triage.md) also run in Alertr. [Deployment and handoff](docs/first-processing.md) · [GPU worker](docs/foundation-executor.md)
+On Linux, install Rust, `pkg-config`, and the OpenSSL development headers. Check out Detectr at `../detectr` for its finding contract. From the Alertr checkout, build the binaries and list the commands.
 
-## First capability — finding a related change ticket
+```sh
+cargo build --locked --bins
+target/debug/alertr --help
+```
 
-For a Windows service installation, the question is *which change ticket could explain this particular job?* The optional WASI executor calls the GPU service for `fdtn-ai/Foundation-Sec-1.1-8B-Instruct`. It receives the observed host, service and executable, and a bounded set of candidate ticket texts. It can nominate one ticket and quote its source passage, or abstain. The original trial used four candidates. [GPU-tested prompt](capabilities/change-ticket/prompt.txt) · [Enable the optional WASI executor](docs/foundation-executor.md)
+For a deployment, select one destination in `/etc/alertr/alerts.json`, initialize it with `alertr init`, and register the trusted site binding before running the first Pipelinr job. The standard processor runs without a model or GPU. [Configure a destination](docs/first-processing.md#choose-the-deployment-siem) · [Run a Pipelinr delivery](docs/first-processing.md#process-a-pipelinr-delivery)
 
-The intended Lookout label is **Possible related change**. A usable suggestion must refer to a supplied ticket, and its quote must occur verbatim in that ticket. Retain the model revision and source reference alongside the suggestion. Authorization stays unresolved until independent evidence binds a trusted approval to the observed operation, for example through a deployment receipt carrying its work-order ID. Different maintenance jobs can share the same host, service, executable and time window.
+Alertr also supports [sandboxed triage policies](docs/triage.md) and [delivery and replay of immutable stream messages](docs/stream-delivery.md).
 
 ## What the first trial established
 
-On 64 fresh synthetic Scenar alerts, 40 had their originating ticket among the candidates. Instruct found 20 of those 40 with a supporting quote, including 10 of the 24 paraphrased tickets. BM25 keyword ranking found 13 of 40 and zero paraphrased tickets. When the originating ticket was missing, Instruct nominated another ticket on 21 of 24 alerts. Its three other responses on those alerts had an invalid format.
+The optional change-ticket lookup uses Foundation-Sec-1.1-8B-Instruct. In a trial on 64 synthetic Scenar alerts with four candidate tickets each, the model found the originating ticket with a supporting quote in 20 of the 40 cases where it was present. BM25 keyword search found 13. When the ticket was paraphrased, the model found 10 of 24 and BM25 found none.
 
-These results support evaluating a cited suggestion for analyst review. They also identify an important qualification test for future providers: include cases where the correct ticket is absent and measure wrong links as well as correct ones. Evaluate each provider on the same candidates, lookup budget and evidence cutoff as its deterministic baseline.
-
-The frozen GPU trial used checkpoint revision `243b27655e01c87cc04fdb88632be7cd9e55ac1f` on a Scaleway NVIDIA L4.
+When the originating ticket was missing, the model suggested a different ticket in 21 of 24 cases. Its other three replies had an invalid format. That error rate is why a cited ticket is a lead for an analyst to check. The trial ran on a Scaleway NVIDIA L4. [Evaluated prompt](capabilities/change-ticket/prompt.txt) · [Model revision and setup](docs/foundation-executor.md#provision-the-two-ends)
