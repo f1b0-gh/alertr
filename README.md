@@ -33,11 +33,11 @@ For a deployment, select one destination in `/etc/alertr/alerts.json`, initializ
 
 Alertr also supports [sandboxed triage policies](docs/triage.md) and [delivery and replay of immutable stream messages](docs/stream-delivery.md).
 
-## What the first trial established
+## What the change-ticket trial established
 
-The optional change-ticket lookup uses Foundation-Sec-1.1-8B-Instruct. In a trial on 64 synthetic Scenar alerts with four candidate tickets each, the model found the originating ticket with a supporting quote in 20 of the 40 cases where it was present. BM25 keyword search found 13. When the ticket was paraphrased, the model found 10 of 24 and BM25 found none.
+The optional change-ticket lookup uses Foundation-Sec-1.1-8B-Instruct. We tested 64 synthetic Scenar alerts with four candidate tickets each. In the first trial, dates helped distinguish some unrelated tickets. After giving every candidate the actual installation date, the model found the originating ticket and quoted supporting text in **13 of the 40** cases where that ticket was present. BM25 keyword search found **9**. When the ticket described the work in different words from the operator, the model found **5 of 24** and BM25 found **0**.
 
-When the originating ticket was missing, the model suggested a different ticket in 21 of 24 cases. Its other three replies had an invalid format. That error rate is why a cited ticket is a lead for an analyst to check. The trial ran on a Scaleway NVIDIA L4. [Evaluated prompt](capabilities/change-ticket/prompt.txt) · [Model revision and setup](docs/foundation-executor.md#provision-the-two-ends)
+When the originating ticket was missing, the model suggested a different ticket in **22 of 24** cases. Its other two replies had an invalid format. An analyst can use the quoted passage to investigate a lead. Confirming authorization still requires independent evidence linking the change to this installation. [GPU replay and examples](qualification/model-replay.md) · [Evaluated prompt](capabilities/change-ticket/prompt.txt)
 
 ## How many incident reviews should the duty team reserve?
 
