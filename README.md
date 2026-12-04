@@ -38,3 +38,7 @@ Alertr also supports [sandboxed triage policies](docs/triage.md) and [delivery a
 The optional change-ticket lookup uses Foundation-Sec-1.1-8B-Instruct. In a trial on 64 synthetic Scenar alerts with four candidate tickets each, the model found the originating ticket with a supporting quote in 20 of the 40 cases where it was present. BM25 keyword search found 13. When the ticket was paraphrased, the model found 10 of 24 and BM25 found none.
 
 When the originating ticket was missing, the model suggested a different ticket in 21 of 24 cases. Its other three replies had an invalid format. That error rate is why a cited ticket is a lead for an analyst to check. The trial ran on a Scaleway NVIDIA L4. [Evaluated prompt](capabilities/change-ticket/prompt.txt) · [Model revision and setup](docs/foundation-executor.md#provision-the-two-ends)
+
+## How many incident reviews should the duty team reserve?
+
+In a GUIDE replay, seven incidents had opened by 01:30. The local rule projected 23 more review slots through 06:00. Combining it with Kumo suggested 27, giving the duty lead a reason to free four more slots or ask for backup. Thirty incidents arrived in that window. Across 64 sites, this approach reduced simulated capacity cost by 12.0%. The example estimates incoming cases. Translating them into staff hours requires the team's own handling times. [Worked example and comparison with EpICL](qualification/shift-capacity/README.md)
