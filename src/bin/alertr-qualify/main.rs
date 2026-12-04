@@ -1,6 +1,7 @@
 mod common;
 mod dual;
 mod gpu;
+mod nanoseconds;
 mod native;
 mod siem;
 mod workflow;
@@ -23,6 +24,15 @@ enum Trial {
         archive_run: PathBuf,
         detectr: PathBuf,
         out: PathBuf,
+    },
+    /// Compare two adjacent native observations through both disposable SIEM destinations.
+    NanosecondFindings {
+        #[arg(long)]
+        detectr: PathBuf,
+        #[arg(long)]
+        postgres: PathBuf,
+        #[arg(long)]
+        elastic: PathBuf,
     },
     /// Exercise the pinned WASI guest against the GPU worker's controlled HTTP handler.
     Wasi {
@@ -56,6 +66,11 @@ fn main() -> Result<()> {
             detectr,
             out,
         } => native::run(&archive_run, &detectr, &out)?,
+        Trial::NanosecondFindings {
+            detectr,
+            postgres,
+            elastic,
+        } => nanoseconds::run(&detectr, &postgres, &elastic)?,
         Trial::Wasi { runtime, component } => gpu::wasi(&runtime, &component)?,
         Trial::ReplayGpu {
             packets,

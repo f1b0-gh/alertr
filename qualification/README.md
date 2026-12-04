@@ -78,3 +78,16 @@ target/debug/alertr-qualify siem-destination compare \
 ```
 
 A separate SDK control sent native ECSpect bulk requests to Elasticsearch and compared both retrieved sources with the original canonical alerts. [SDK reproduction](ecspect-elastic/README.md) · [Observed results](ecspect-elastic/result.json)
+
+## Adjacent nanosecond findings
+
+`nanosecond-findings` creates two synthetic Windows service records at Unix nanoseconds `1791540000123456789` and `1791540000123456790`. It calls Detectr's `match` and `finding-publications`, then runs and replays `alertr process` independently against each destination. It compares both complete retrieved alerts with the emitted records and checks each native publication ID, source occurrence, raw line and checksum, receipt and exact observation time. An Elasticsearch `date_nanos` range from the first instant up to the second must return only the first ID.
+
+Use a disposable PostgreSQL database and a disposable loopback Elasticsearch index prefix with ordinary Alertr destination profiles. The command creates the alert schema, registers a synthetic binding, and emits a JSON report. Both destinations must have a fresh `ns-fixture` tenant at the `north` site or contain only a previous run with the identical inputs.
+
+```sh
+target/debug/alertr-qualify nanosecond-findings --detectr "$detectr_binary" \
+  --postgres "$pg_destination" --elastic "$es_destination"
+```
+
+PostgreSQL 19.0 and Elasticsearch 9.5.6 returned both original alert IDs and matching canonical alert digests. The Elasticsearch half-open range selected the first publication. [Readback and digests](nanosecond-findings-result.json)
