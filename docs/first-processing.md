@@ -1,6 +1,6 @@
 # The canonical alert
 
-Pipelinr orchestrates the workflow. Detectr matches events and emits native findings. Alertr checks the findings against the ingest-bound raw evidence, runs enabled capabilities and publishes the consolidated alerts. Only Alertr opens a connection to the selected SIEM. Pipelinr verifies acknowledgments and retains the references needed to recover an interrupted job. [Example canonical alert](../qualification/alert-example.json) · [End-to-end qualification](../qualification/workflow-delivery-result.json)
+The consuming application orchestrates the workflow. Detectr matches events and emits native findings. Alertr checks the findings against the ingest-bound raw evidence, runs enabled capabilities and publishes the consolidated alerts. Only Alertr opens a connection to the selected SIEM. The application verifies acknowledgments and retains the references needed to recover an interrupted job. [Example canonical alert](../qualification/alert-example.json) · [End-to-end qualification](../qualification/workflow-delivery-result.json)
 
 ## Object and identity
 
@@ -28,7 +28,7 @@ The JSON file has `format` equal to `alertr.guarded-decisions/1`, the ingest-bou
 
 ## Choose the deployment SIEM
 
-Install one private, operator-managed file at `/etc/alertr/alerts.json`. It selects the backend for the deployment. PostgreSQL host, database and write credentials, or the Elasticsearch endpoint, index prefix and API key, belong in this file. Pipelinr may pass an alternate **path** to Alertr. Only Alertr reads its contents. To migrate the earlier `/etc/pipelinr/alerts.json` installation, move the file or specify its existing path explicitly.
+Install one private, operator-managed file at `/etc/alertr/alerts.json`. It selects the backend for the deployment. PostgreSQL host, database and write credentials, or the Elasticsearch endpoint, index prefix and API key, belong in this file. Callers may pass an alternate **path** to Alertr. Only Alertr reads its contents. To migrate the earlier `/etc/pipelinr/alerts.json` installation, move the file or specify its existing path explicitly.
 
 | Destination | Alertr stores |
 | --- | --- |
@@ -55,7 +55,9 @@ Use `host` or `hostaddr`, `port`, `dbname`, `user` and either `password` or a pr
 
 TLS accepts `sslmode` values `disable`, `allow`, `prefer`, `require`, `verify-ca` and `verify-full`. Supply PEM CA certificates with `sslrootcert`, or use `system` for operating-system roots with hostname verification. A client certificate uses `sslcert` and a private, unencrypted PKCS#8 PEM `sslkey`. Unsupported service parameters, including GSSAPI, LDAP lookup, certificate revocation lists and peer-user checks, stop the command before publication.
 
-## Process a Pipelinr delivery
+<a id="process-a-pipelinr-delivery"></a>
+
+## Publish findings from Detectr
 
 Install Alertr’s locked dependencies and provision its chosen backend. PostgreSQL deployments also need Lookout’s schema, an active tenant binding and permission for Alertr to call `lookout.project_detectr(text,text,text)`. Register the trusted S3 binding at acquisition with the registrar identity.
 
@@ -67,13 +69,16 @@ alertr register-binding --binding binding.json
 
 Run `init` once when upgrading an existing deployment. It provisions the PostgreSQL workflow receipt table or verifies the Elasticsearch indices.
 
-Run the job through Pipelinr. The runtime file identifies the Detectr executable, its pinned digest, its artifact directory and the installed Alertr executable. In a Pipelinr runtime with separate `python` and `dispatch` fields, set `python` to `/usr/bin/env` and `dispatch` to the absolute path of the Rust `alertr` binary. The job identifies the rule package, input batch, binding, raw evidence, source receipt and evidence cutoff.
+After Detectr produces the match receipt and finding array, persist the exact inputs, a stable handoff ID (64 lowercase hexadecimal characters) and the evidence cutoff. Submit them to Alertr from the application that owns the workflow.
 
 ```sh
-pipelinr detectr-alertr runtime.json job.json /var/lib/pipelinr/jobs/office-42
+alertr process --workflow-handoff --handoff-id "$handoff_id" \
+  --findings findings.json --match-receipt match-receipt.json \
+  --binding binding.json --raw raw.jsonl --raw-receipt raw-receipt.json \
+  --cutoff "$evidence_cutoff"
 ```
 
-Detectr produces the match receipt and finding array. Alertr reads the exact array from the handoff, verifies it against the evidence and returns one completion receipt with the handoff ID, finding-file SHA-256 and committed count. Empty batches acknowledge zero. A missing or mismatched acknowledgment leaves the step pending. Use the same job and state directory to retry. [Pipelinr workflow configuration](https://github.com/f1b0-gh/pipelinr/blob/main/docs/detectr-alertr.md)
+Alertr verifies the findings against the evidence and returns the handoff ID, finding-file SHA-256 and committed count. Empty batches acknowledge zero. If the reply is lost, retry the same handoff ID with the original inputs. Mark the handoff complete only after the receipt matches the submission.
 
 The terminal `alertr.workflow-ack/1` contains `handoff_id`, `findings_sha256` and `committed`. PostgreSQL stores the acknowledgment and selected revisions in `alertr.workflow_receipt` in the same transaction as the alerts. Elasticsearch retains the selected outcomes in its state index before applying the batch. On retry it can finish a committed prefix from those outcomes. A completed handoff can be acknowledged again without running the optional provider a second time.
 

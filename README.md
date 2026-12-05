@@ -16,9 +16,9 @@ Grouping related findings into cases, prioritizing the review queue, and automat
 
 ## How an alert reaches the analyst
 
-1. **Pipelinr assigns the site.** When it reads an incoming S3 object, it looks up the bucket in the tenant's configured site map. The finding keeps that site assignment on replay.
-2. **Detectr matches a rule.** It produces a finding that identifies the rule and the source event. Pipelinr hands the findings and supporting evidence to Alertr.
-3. **Alertr verifies and publishes.** It checks each finding against the original records and includes the results of any enabled checks. It writes the resulting alert to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security, then acknowledges the batch so Pipelinr can mark the job complete.
+1. **The ingest component assigns the site.** When it reads an incoming S3 object, it looks up the bucket in the tenant's configured site map. The finding keeps that site assignment on replay.
+2. **Detectr matches a rule.** It produces a finding that identifies the rule and the source event. The calling application hands the findings and supporting evidence to Alertr.
+3. **Alertr verifies and publishes.** It checks each finding against the original records and includes the results of any enabled checks. It writes the resulting alert to **PostgreSQL 19** for Lookout or **Elasticsearch** for Elastic Security, then acknowledges the batch so the caller can mark the job complete.
 
 [Site assignment](docs/raw-bucket-site.md) · [Alert fields and delivery](docs/first-processing.md) · [End-to-end delivery results](qualification/README.md)
 
@@ -31,9 +31,11 @@ cargo build --locked --bins
 target/debug/alertr --help
 ```
 
-For a deployment, select one destination in `/etc/alertr/alerts.json`, initialize it with `alertr init`, and register the trusted site binding before running the first Pipelinr job. The standard processor runs without a model or GPU. [Configure a destination](docs/first-processing.md#choose-the-deployment-siem) · [Run a Pipelinr delivery](docs/first-processing.md#process-a-pipelinr-delivery)
+For a deployment, select one destination in `/etc/alertr/alerts.json`, initialize it with `alertr init`, and register the trusted site binding before submitting the first batch. The standard processor runs without a model or GPU. [Configure a destination](docs/first-processing.md#choose-the-deployment-siem) · [Publish findings from Detectr](docs/first-processing.md#publish-findings-from-detectr)
 
-Alertr also supports [sandboxed triage policies](docs/triage.md) and [delivery and replay of immutable stream messages](docs/stream-delivery.md).
+Rust callers can use the handoff client to publish an immutable stream message and check whether Alertr stored its exact payload after an interrupted call. [Rust handoff client](crates/alertr-handoff) · [Stream delivery protocol](docs/stream-delivery.md)
+
+Alertr also supports [sandboxed triage policies](docs/triage.md).
 
 ## What the change-ticket trial established
 
