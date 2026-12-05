@@ -10,6 +10,8 @@ Alertr helps security analysts decide which detections need a response. A rule t
 
 **What changes when more evidence arrives?** Consider a diagnostic tool accessing the Windows authentication process (`lsass.exe`). In the worked example, Detectr requests more evidence when the tool's approval record is missing and calls for escalation when a record explicitly denies that access. Alertr can publish each assessment and its citations under the same finding ID, so the analyst can see why the decision changed. [Worked LSASS example](docs/design.md#publishing-an-lsass-access-assessment)
 
+Analysts can export the facts for a specific alert revision, inspect its cited review after newer evidence arrives, and look up its metered ticket consultations. [Investigate a published revision](docs/investigation.md)
+
 Grouping related findings into cases, prioritizing the review queue, and automatically closing false positives are planned capabilities. [Investigation roadmap](docs/design.md#preparing-investigations)
 
 ## How an alert reaches the analyst

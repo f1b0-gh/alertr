@@ -15,9 +15,15 @@
 # ///
 
 import argparse
+import contextlib
+import fcntl
 import hashlib
+import hmac
 import json
+import os
 import re
+import sqlite3
+import stat
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -188,7 +194,7 @@ def load_generator(model_dir):
     }
     print(json.dumps(facts), file=sys.stderr)
 
-    def generate(request):
+    def generate(request, report=None):
         inputs = tokenizer.apply_chat_template(
             [
                 {"role": "system", "content": prompt.decode().strip()},
@@ -208,15 +214,22 @@ def load_generator(model_dir):
                 generation_config=config,
                 use_model_defaults=False,
             )[0, ids.shape[1] :]
-        if generated.numel() == 0 or generated[-1].item() != eos:
-            raise InvalidModelOutput("Model output did not reach EOS")
-        return tokenizer.decode(generated[:-1], skip_special_tokens=False)
+        return decode_generated(tokenizer, generated, eos, ids.shape[1], report)
 
     return generate, facts
 
 
 class RequestTooLarge(ValueError):
     """The request exceeds a transport or model input limit."""
+
+
+def decode_generated(tokenizer, generated, eos, input_count, report):
+    # Includes the chat template, generation prompt and every sampled token (including EOS).
+    if report is not None:
+        report(input_count, generated.numel())
+    if generated.numel() == 0 or generated[-1].item() != eos:
+        raise InvalidModelOutput("Model output did not reach EOS")
+    return tokenizer.decode(generated[:-1], skip_special_tokens=False)
 
 
 def parse_request(data):
@@ -251,8 +264,59 @@ class TicketHandler(BaseHTTPRequestHandler):
     def send_error(self, code, message=None, explain=None):
         self.reply(code, json.dumps({"error": self.responses[code][0]}))
 
+    def authorized(self):
+        token = self.server.meter_token
+        if token is None:
+            self.send_error(404)
+            return False
+        headers = self.headers.get_all("Authorization", [])
+        if len(headers) != 1 or not hmac.compare_digest(
+            headers[0].encode(), b"Bearer " + token.encode()
+        ):
+            self.send_error(401)
+            return False
+        return True
+
+    def do_GET(self):
+        match = re.fullmatch(r"/v1/usage/([A-Za-z0-9._-]{1,128})", self.path)
+        if match is None:
+            return self.send_error(404)
+        if not self.authorized():
+            return
+        attempt = match.group(1)
+        with contextlib.closing(sqlite3.connect(self.server.usage_path)) as db:
+            row = db.execute(
+                "SELECT input_tokens,output_tokens,outcome FROM attempts WHERE id=?",
+                (attempt,),
+            ).fetchone()
+        if row is None:
+            return self.send_error(404)
+        usage = (
+            None
+            if row[0] is None
+            else {"input_tokens": row[0], "output_tokens": row[1]}
+        )
+        self.reply(
+            200,
+            json.dumps(
+                {
+                    "attempt_id": attempt,
+                    "model": MODEL,
+                    "usage": usage,
+                    "outcome": row[2],
+                }
+            ),
+        )
+
     def do_POST(self):
-        if self.path != "/v1/change-ticket":
+        metered = self.path == "/v1/change-ticket-metered"
+        if metered:
+            if not self.authorized():
+                return
+            ids = self.headers.get_all("Idempotency-Key", [])
+            if len(ids) != 1 or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", ids[0]):
+                return self.send_error(400)
+        elif self.path != "/v1/change-ticket":
             return self.send_error(404)
         if self.headers.get_content_type() != "application/json":
             return self.send_error(415)
@@ -274,6 +338,8 @@ class TicketHandler(BaseHTTPRequestHandler):
             request = parse_request(data)
         except (ValueError, RecursionError):
             return self.send_error(400)
+        if metered:
+            return self.metered(request, ids[0])
         try:
             answer = nominate(request, self.server.generate)
         except RequestTooLarge:
@@ -290,12 +356,110 @@ class TicketHandler(BaseHTTPRequestHandler):
             ),
         )
 
+    def metered(self, request, attempt):
+        # Commit before the device call. A disconnected client or worker restart cannot regenerate it.
+        with contextlib.closing(sqlite3.connect(self.server.usage_path)) as db:
+            try:
+                with db:
+                    db.execute(
+                        "INSERT INTO attempts(id,outcome) VALUES(?, 'pending')",
+                        (attempt,),
+                    )
+            except sqlite3.IntegrityError:
+                return self.send_error(409)
+
+            def report(inputs, outputs):
+                with db:
+                    db.execute(
+                        "UPDATE attempts SET input_tokens=?,output_tokens=? WHERE id=?",
+                        (inputs, outputs, attempt),
+                    )
+
+            try:
+                text = self.server.generate(request, report)
+                nomination = decode_answer(
+                    text, {t.id: t.text for t in request.tickets}
+                )
+                answer = {
+                    "nomination": nomination.model_dump(),
+                    "execution": self.server.execution,
+                }
+                outcome = "ok"
+            except RequestTooLarge:
+                # The encoded prompt was rejected before transfer to the device.
+                # Commit zero submitted tokens together with the outcome below.
+                db.execute(
+                    "UPDATE attempts SET input_tokens=0,output_tokens=0 WHERE id=?",
+                    (attempt,),
+                )
+                answer, outcome = None, "invalid"
+            except InvalidModelOutput:
+                answer, outcome = None, "invalid"
+            except Exception:  # noqa: BLE001 - shield the protocol from device and decoder errors.
+                # The generating handler has unwound; no successful reply can follow.
+                with db:
+                    db.execute(
+                        "UPDATE attempts SET outcome='answer_lost' WHERE id=? AND input_tokens IS NOT NULL",
+                        (attempt,),
+                    )
+                return self.send_error(503)
+            with db:
+                db.execute(
+                    "UPDATE attempts SET outcome=? WHERE id=?", (outcome, attempt)
+                )
+                inputs, outputs = db.execute(
+                    "SELECT input_tokens,output_tokens FROM attempts WHERE id=?",
+                    (attempt,),
+                ).fetchone()
+        if inputs is None:
+            return self.send_error(503)
+        self.reply(
+            200,
+            json.dumps(
+                {
+                    "attempt_id": attempt,
+                    "answer": answer,
+                    "outcome": outcome,
+                    "model": MODEL,
+                    "usage": {"input_tokens": inputs, "output_tokens": outputs},
+                }
+            ),
+        )
+
 
 class TicketServer(HTTPServer):
-    def __init__(self, port, generate, execution):
+    def __init__(self, port, generate, execution, *, meter_token=None, usage_path=None):
+        if (meter_token is None) != (usage_path is None):
+            raise ValueError("Both a meter credential and a usage journal are required")
+        self.meter_token, self.usage_path = meter_token, usage_path
         self.generate = generate
         self.execution = execution
-        super().__init__(("127.0.0.1", port), TicketHandler)
+        self._resources = contextlib.ExitStack()
+        with self._resources as opening:
+            if usage_path is not None:
+                fd = os.open(usage_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+                journal = opening.enter_context(os.fdopen(fd, "r+b"))
+                info = os.fstat(journal.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                    raise ValueError("Private usage journal required")
+                fcntl.flock(journal, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with contextlib.closing(sqlite3.connect(usage_path)) as db, db:
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS attempts(id TEXT PRIMARY KEY, input_tokens INTEGER, output_tokens INTEGER, outcome TEXT NOT NULL)"
+                    )
+                    # The prior owner has exited. Measured calls can settle even if decoding died.
+                    db.execute(
+                        "UPDATE attempts SET outcome='answer_lost' WHERE outcome='pending' "
+                        "AND input_tokens IS NOT NULL AND output_tokens IS NOT NULL"
+                    )
+            super().__init__(("127.0.0.1", port), TicketHandler)
+            self._resources = opening.pop_all()
+
+    def server_close(self):
+        try:
+            super().server_close()
+        finally:
+            self._resources.close()
 
     def handle_error(self, request, client_address):
         print("Change-ticket HTTP connection failed", file=sys.stderr)
@@ -314,11 +478,34 @@ def main():
         required=True,
         help="Listen on this IPv4 loopback port",
     )
+    parser.add_argument(
+        "--meter-token-file", type=Path, help="Private Costr worker credential"
+    )
+    parser.add_argument(
+        "--usage-journal", type=Path, help="Private SQLite usage journal"
+    )
     args = parser.parse_args()
+    meter_token = None
+    if args.meter_token_file is not None:
+        with args.meter_token_file.open("rb") as f:
+            info = os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+                parser.error("Private regular meter token file required")
+            meter_token = f.read(4097).decode("ascii").rstrip("\n")
+        if not re.fullmatch(r"[!-~]{1,4096}", meter_token):
+            parser.error("Invalid meter token")
+    if (args.usage_journal is None) != (meter_token is None):
+        parser.error("--usage-journal and --meter-token-file must be used together")
     if not 1 <= args.serve_port <= 65535:
         parser.error("--serve-port must be between 1 and 65535")
     generate, execution = load_generator(args.model_dir)
-    with TicketServer(args.serve_port, generate, execution) as service:
+    with TicketServer(
+        args.serve_port,
+        generate,
+        execution,
+        meter_token=meter_token,
+        usage_path=args.usage_journal,
+    ) as service:
         service.serve_forever()
     return 0
 

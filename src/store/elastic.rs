@@ -200,6 +200,52 @@ impl ElasticStore {
         Ok(rows)
     }
 
+    pub fn investigation(
+        &mut self,
+        scope: &crate::investigation::Scope,
+        finding: &str,
+        revision: &str,
+    ) -> Result<(Value, Value, bool)> {
+        self.verify(Index::State, false)?;
+        let head_id = format!("head-{finding}");
+        let read_head = || -> Result<_> {
+            let h = self
+                .http
+                .read(&self.state, &head_id)?
+                .context(crate::codec::Refusal("investigation revision unavailable"))?;
+            let a = &h.source["alert"];
+            let head_revision = string(a, "/alertr/revision")?;
+            crate::investigation::verify(scope, finding, head_revision, a)?;
+            Ok(h.source)
+        };
+        let mut selected = read_head()?;
+        let mut current = selected["alert"]["alertr"]["revision"] == revision;
+        if !current {
+            // Writers durably archive the outgoing head before their compare-and-swap.
+            selected = match self
+                .http
+                .read(&self.state, &format!("revision-{revision}"))?
+            {
+                Some(archived) => archived.source,
+                None => {
+                    // A concurrent publication may have just installed the requested head.
+                    let head = read_head()?;
+                    ensure!(
+                        head["alert"]["alertr"]["revision"] == revision,
+                        crate::codec::Refusal("investigation revision unavailable")
+                    );
+                    current = true;
+                    head
+                }
+            };
+        }
+        Ok((
+            selected["alert"].take(),
+            selected["validated_with"].take(),
+            current,
+        ))
+    }
+
     fn handoff(&mut self, receipt: &Value) -> Result<Document> {
         self.verify(Index::State, false)?;
         let id = format!("handoff-{}", job_id(receipt)?);

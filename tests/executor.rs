@@ -207,3 +207,121 @@ fn pumps_stdin_and_stdout_together_at_the_response_byte_boundary() -> Result<()>
     assert!(fs::read_to_string(count)?.trim().parse::<usize>()? > 65536);
     Ok(())
 }
+
+#[test]
+fn metered_registration_binds_candidate_revision_and_replays_original_id() -> Result<()> {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        net::TcpListener,
+        sync::mpsc,
+        thread,
+    };
+    let temp = tempfile::tempdir()?;
+    let token = temp.path().join("token");
+    fs::write(&token, b"host-credential\n")?;
+    fs::set_permissions(&token, fs::Permissions::from_mode(0o600))?;
+    let socket = TcpListener::bind("127.0.0.1:0")?;
+    let origin = format!("http://{}", socket.local_addr()?);
+    let handle = format!("{origin}/v1/consultations/tt123");
+    let payload_log = temp.path().join("guest");
+    let mut profile = script(
+        temp.path(),
+        &format!(
+            "cat > '{}'\ntest \"$6\" = '{}' || exit 23\nprintf '%s' '{{\"status\":\"invalid\"}}'",
+            payload_log.display(),
+            handle
+        ),
+    )?;
+    // run -Scli -Shttp -Sp3 <component> <endpoint>
+    profile["endpoint"] = json!(format!("{origin}/v1/consultations"));
+    profile["costr"] = json!({"bearer_file":token,"tenant":"acme","site":"north"});
+    assert!(
+        parse_enabled(&profile)?
+            .for_operation(
+                "foreign",
+                "north",
+                &"a".repeat(64),
+                &"b".repeat(64),
+                &"c".repeat(64),
+                "2025-01-02T00:00:00Z",
+                1
+            )
+            .is_err()
+    );
+    let exec = parse_enabled(&profile)?.for_operation(
+        "acme",
+        "north",
+        &"a".repeat(64),
+        &"b".repeat(64),
+        &"c".repeat(64),
+        "2025-01-02T00:00:00Z",
+        1,
+    )?;
+    let (tx, rx) = mpsc::channel();
+    let service = thread::spawn(move || -> Result<()> {
+        for i in 0..3 {
+            let (mut client, _) = socket.accept()?;
+            let mut reader = BufReader::new(&client);
+            let mut headers = std::collections::BTreeMap::new();
+            let mut first = String::new();
+            reader.read_line(&mut first)?;
+            assert!(first.starts_with("POST /v1/consultations "));
+            loop {
+                let mut h = String::new();
+                reader.read_line(&mut h)?;
+                if h == "\r\n" {
+                    break;
+                }
+                let (k, v) = h.split_once(':').context("malformed registration header")?;
+                headers.insert(k.to_lowercase(), v.trim().to_owned());
+            }
+            let mut body = vec![0; headers["content-length"].parse()?];
+            reader.read_exact(&mut body)?;
+            assert_eq!(headers["authorization"], "Bearer host-credential");
+            tx.send((
+                headers["idempotency-key"].clone(),
+                headers["x-costr-task"].clone(),
+                serde_json::from_slice::<Value>(&body)?,
+            ))?;
+            let out = serde_json::to_string(&json!({"endpoint":handle}))?;
+            let status = if i == 2 { "409 Conflict" } else { "200 OK" };
+            write!(
+                client,
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                out.len()
+            )?;
+        }
+        Ok(())
+    });
+    let facts = json!({"host":"h","service":"s","executable":"e"});
+    let mut tickets = candidates()?;
+    let mut calls = Vec::new();
+    for i in 0..3 {
+        if i == 2 {
+            tickets[0].revision = "v3".into();
+        }
+        let result = ticket_result(Some(&exec), &facts, &tickets, 5);
+        let call = rx.recv_timeout(Duration::from_secs(5))?;
+        if i == 2 {
+            assert!(
+                result.is_err(),
+                "a substituted consultation must refuse publication"
+            );
+        } else {
+            let result = result?;
+            assert_eq!(result["status"], "invalid");
+            assert_eq!(result["consultation_id"], call.0);
+        }
+        calls.push(call);
+    }
+    service
+        .join()
+        .map_err(|_| anyhow::anyhow!("registration server panicked"))??;
+    assert_eq!(calls[0], calls[1]);
+    assert_eq!(calls[0].0, calls[2].0);
+    assert_ne!(calls[0].1, calls[2].1);
+    let payload = fs::read(payload_log)?;
+    assert_eq!(calls[0].2, json!({"request_sha256":sha(&payload)}));
+    assert!(!String::from_utf8(payload)?.contains("host-credential"));
+    Ok(())
+}

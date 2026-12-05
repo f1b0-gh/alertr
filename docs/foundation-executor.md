@@ -59,5 +59,21 @@ Set `ALERTR_WORKER_PYTHON` to a Python interpreter with Pydantic installed for t
 ```sh
 target/debug/alertr-qualify wasi \
   --runtime "$runtime" --component "$component"
-"$ALERTR_WORKER_PYTHON" -m unittest discover -s capabilities/change-ticket/tests -p test_worker.py
+"$ALERTR_WORKER_PYTHON" -m unittest discover -s capabilities/change-ticket/tests
+```
+
+## Metered consultations through Costr
+
+For the optional metered route keep the same pinned runtime and component in the executor profile, set its `endpoint` to the trusted Costr registration URL ending in `/v1/consultations`, and add `"costr":{"tenant":"acme","site":"north","bearer_file":"/etc/alertr/costr.token"}`. The host reads this private credential. The optional `costr.ca_file` selects an additional PEM trust anchor. Use HTTPS between hosts. Plain HTTP is accepted only on loopback. Provision the Costr credential for the intended tenant, agent and Foundation route. The guest sees one scoped endpoint and the existing alert/ticket payload.
+
+A workflow uses its admitted handoff ID. For a standalone invocation pass `--consultation-operation /private/jobs/JOB.json` and reuse that same file when recovering the same inputs. Alertr creates the file atomically and checks the retained input digest on retry. The logical call ID binds the operation, tenant, site, finding and attempt ordinal (default 1). The Costr registration also binds the exact payload digest, cutoff, candidate revisions, input set, and model, prompt, component and runtime pins. Changing `--consultation-attempt` explicitly requests another paid call. Preserve the operation file and the original profile during recovery. The capability’s `consultation_id` is part of the final immutable alert, so its original spend remains discoverable through current and historical SIEM revisions.
+
+Start the existing serialized CUDA worker with `--meter-token-file /private/costr-worker.token --usage-journal /private/usage.sqlite` in addition to its model and port options. Costr calls the private `POST /v1/change-ticket-metered` route with its worker bearer and an `Idempotency-Key` attempt ID. The worker reserves the attempt before generation. When the encoded prompt exceeds 8,192 tokens, the metered worker records an invalid outcome with zero input and output tokens because it submitted no tokens for inference. Once generation returns it journals templated input IDs and all sampled output IDs, including the terminating EOS when present, before decoding and nomination validation. Its authenticated reply carries the usage next to the application outcome. The guest still receives only the closed nomination and execution result. The authenticated `GET /v1/usage/{attempt_id}` returns usage and outcome after a lost response. One live worker owns each usage journal. After a restart, the worker reports measured calls that lost their reply as `answer_lost`. A call interrupted before token counts were recorded retains unknown usage. Duplicate attempt submission returns a conflict. The worker journal stores counts and outcomes without request text or quotations. Keep the unmetered worker endpoint inside the trusted service boundary when deploying capped routes.
+
+For a local crash-recovery qualification, run the receipt-backed processor with the compiled service, processor, Wasmtime executable and reference component. The runner loads the controlled-generation fixture into the actual worker, starts a disposable loopback PostgreSQL instance from the locally installed `postgres:16` image and interrupts publication after settlement. It then verifies the recovered revision, the worker journal and the single costr debit. Run with a Python environment containing Pydantic.
+
+```sh
+python3 -B qualification/consultation-replay.py \
+  --costr /path/to/costr --alertr /path/to/alertr \
+  --runtime /path/to/wasmtime --component /path/to/alertr_foundation_executor.wasm
 ```

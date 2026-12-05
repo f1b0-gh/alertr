@@ -149,8 +149,17 @@ pub(super) fn consult(
         "id":t.id,"revision":t.revision,"text_sha256":sha(t.text.as_bytes()),"available_at":t.available_at
     })).collect());
     result["executor"] = json!({"kind":"wasi-http/0.3","component_sha256":executor.component_sha256(),"runtime_sha256":executor.runtime_sha256()});
-    let status = match executor.consult(&request, timeout) {
+    if let Some(id) = executor.consultation_id() {
+        result["consultation_id"] = json!(id);
+    }
+    let status = match executor.consult(&request, &result, timeout) {
         Ok(reply) => accept_reply(&mut result, &reply, candidates).unwrap_or("invalid"),
+        Err(crate::executor::Failure::Conflict) => {
+            return Err(crate::codec::Refusal(
+                "consultation identity already bound to different inputs",
+            )
+            .into());
+        }
         Err(error) => error.status(),
     };
     result["status"] = json!(status);

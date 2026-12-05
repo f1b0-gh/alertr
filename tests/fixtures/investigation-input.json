@@ -1,0 +1,11 @@
+{
+  "format": "alertr.investigation-input/1",
+  "tenant": "acme",
+  "site": "north",
+  "finding_id": "a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb",
+  "source_revision": "2b50b70531162dda935010da376215fd312b2d1f76d0b982d7bdf7ad9873e466",
+  "evidence_cutoff": "2025-05-12T10:00:00Z",
+  "projection": "alert-facts/1",
+  "snapshot_sha256": "548c5fffbfd097b5e01d6183d3177d0a63f56c05ff36556320882db991b12e01",
+  "snapshot": "{\"capabilities\":[{\"capability\":\"direct_evidence\",\"status\":\"verified\"},{\"capability\":\"related_change\",\"status\":\"disabled\"}],\"citations\":[{\"field\":\"executable\",\"ref\":\"/alertr/evidence/facts/executable\",\"value\":\"C:\\\\Windows\\\\System32\\\\ashlogrotate.exe\"},{\"field\":\"host\",\"ref\":\"/alertr/evidence/facts/host\",\"value\":\"FILE-01.office.example\"},{\"field\":\"record_id\",\"ref\":\"/alertr/evidence/facts/record_id\",\"value\":\"1957850\"},{\"field\":\"service\",\"ref\":\"/alertr/evidence/facts/service\",\"value\":\"AshLogRotate\"},{\"field\":\"windows_event_id\",\"ref\":\"/alertr/evidence/facts/windows_event_id\",\"value\":\"4697\"}],\"facts\":{\"executable\":\"C:\\\\Windows\\\\System32\\\\ashlogrotate.exe\",\"host\":\"FILE-01.office.example\",\"record_id\":\"1957850\",\"service\":\"AshLogRotate\",\"windows_event_id\":\"4697\"},\"source\":{\"dataset\":\"detectr.matches\",\"ecspect\":{\"activity\":\"alert\",\"class\":\"detection\"},\"event_id\":\"a134d5297736102a499d075a3732ad0123646f726c1666ae62a9c5c70b9ad5cb\",\"evidence_cutoff\":\"2025-05-12T10:00:00Z\",\"match_receipt_sha256\":\"4c8ade038aa8f41ce4655fb5cc7df5e167e2135a381a13c88592f16cb3c08df7\",\"native_catalogue_checked\":false,\"observed_at\":\"2025-05-12T09:04:48.583232Z\",\"raw_line\":1,\"raw_line_sha256\":\"90545d6f7508c9dbc807dd094f5c3a85f709676a745783e3375124e3339af4f1\",\"rule_id\":\"windows-service-install\",\"rule_package_sha256\":\"7b340bf7879f8141e2cc259f51547292585ba759fbc59be8c40d664d923c665f\",\"selection\":\"sigma_match\",\"source_event_id\":\"35798bd8224fc6eae06cd06cf3ef98dd5d3b61036c051981387f4f17c78fb0d0\"}}"
+}
