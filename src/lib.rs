@@ -3,6 +3,7 @@ pub mod catalogue;
 pub mod codec;
 pub mod dispatch;
 pub mod executor;
+pub mod investigation;
 pub mod store;
 pub mod stream;
 mod subprocess;

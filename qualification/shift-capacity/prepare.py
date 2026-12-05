@@ -1,4 +1,4 @@
-"""Generate blind total forecasts and the corresponding historical block counts."""
+"""Prepare blinded shift inputs and a separate grading key from Microsoft GUIDE."""
 import argparse
 import hashlib
 import json
@@ -63,11 +63,11 @@ def main(path):
     sites = ranking[128:192]
     assert len(sites) == 64 and set(sites).isdisjoint(ranking[:128])
     sites.sort(key=lambda org: hashlib.sha256(f"workload-panel/{org}".encode()).digest())
-    total_inputs, block_history, truth = [], [], []
+    total_inputs, truth = [], []
     for site, org in enumerate(sites):
         site_slots = slots[(orgs == org) & (slots >= 0) & (slots < 14 * 48)]
         counts = np.bincount(site_slots, minlength=14 * 48).reshape(56, 12)
-        history, blocks = [], []
+        history, totals = [], []
         for day in range(1, 14):
             queries, outcomes = [], []
             for shift in range(4):
@@ -79,20 +79,18 @@ def main(path):
                             float((START + pd.Timedelta(days=day)).day_of_week >= 5),
                             float(counts[pos - 1].sum()), float(yesterday[:3].sum()), float(yesterday[3:].sum())]
                 queries.append(features)
-                outcomes.append(counts[pos, 3:].reshape(3, 3).sum(1).tolist())
+                outcomes.append(int(counts[pos, 3:].sum()))
             if day >= 5:
-                total_inputs.append(dict(context_x=history.copy(), context_y=list(map(sum, blocks)), queries=queries))
-                block_history.append(blocks.copy())
+                total_inputs.append(dict(context_x=history.copy(), context_y=totals.copy(), queries=queries))
                 truth.append(dict(site=site, day=day + 3, panel=site % 2, scale=max(1, traffic[org] / 8),
-                                  actual=list(map(sum, outcomes))))
+                                  actual=outcomes))
             history.extend(queries)
-            blocks.extend(outcomes)
-    assert len(total_inputs) == len(block_history) == len(truth) == 576
+            totals.extend(outcomes)
+    assert len(total_inputs) == len(truth) == 576
     source.update(archive_sha256=ARCHIVE_SHA256,
                   sites=64, rank_first=129, rank_last=192, previous_panel_overlap=0,
                   enrollment_min=traffic[ranking[191]], enrollment_max=traffic[ranking[128]],
                   protocol_sha256=digest(HERE / "protocol.md"), inputs_sha256=save("inputs.json", total_inputs),
-                  block_history_sha256=save("block-history.json", block_history),
                   key_sha256=save("grading-key.json", truth))
     save("source.json", source)
 

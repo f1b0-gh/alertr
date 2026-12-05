@@ -26,6 +26,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Operation {
+    /// Read authorized investigation evidence or inspect a local analyst review.
+    Investigation {
+        #[command(subcommand)]
+        operation: alertr::investigation::Operation,
+    },
     /// Deliver a single immutable stream message.
     StreamDelivery {
         #[command(subcommand)]
@@ -73,6 +78,10 @@ fn run(cli: Cli) -> Result<()> {
     let mut out = output.lock();
     let connect = || Store::open(cli.destination.as_deref(), cli.pg_service.as_deref());
     match cli.command {
+        Operation::Investigation { operation } => {
+            serde_json::to_writer(&mut out, &operation.run(&mut connect()?)?)?;
+            writeln!(out)?;
+        }
         Operation::StreamDelivery { operation } => {
             codec::require(
                 cli.pg_service.is_none(),

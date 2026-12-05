@@ -10,6 +10,8 @@ Alertr helps security analysts decide which detections need a response. A rule t
 
 **What changes when more evidence arrives?** Consider a diagnostic tool accessing the Windows authentication process (`lsass.exe`). In the worked example, Detectr requests more evidence when the tool's approval record is missing and calls for escalation when a record explicitly denies that access. Alertr can publish each assessment and its citations under the same finding ID, so the analyst can see why the decision changed. [Worked LSASS example](docs/design.md#publishing-an-lsass-access-assessment)
 
+Analysts can export the facts for a specific alert revision, inspect its cited review after newer evidence arrives, and look up its metered ticket consultations. [Investigate a published revision](docs/investigation.md)
+
 Grouping related findings into cases, prioritizing the review queue, and automatically closing false positives are planned capabilities. [Investigation roadmap](docs/design.md#preparing-investigations)
 
 ## How an alert reaches the analyst
@@ -41,4 +43,4 @@ When the originating ticket was missing, the model suggested a different ticket 
 
 ## How many incident reviews should the duty team reserve?
 
-In a GUIDE replay, seven incidents had opened by 01:30. The local rule projected 23 more review slots through 06:00. Combining it with Kumo suggested 27, giving the duty lead a reason to free four more slots or ask for backup. Thirty incidents arrived in that window. In that shift, reserving those four extra slots would reduce the number above capacity from seven to three. Across 1,792 shifts at 64 sites, the rule plus Kumo left **242 fewer incidents above planned capacity** and **1,832 fewer review slots unused** than the rule alone. That gives the duty lead a way to cover incoming work while keeping time available for investigations already underway. GUIDE measures arrivals. Actual time saved depends on the team's handling times and staffing. [Worked example and comparison with EpICL](qualification/shift-capacity/README.md)
+In a GUIDE replay, seven incidents had opened by 01:30. The local rule projected 23 more review slots through 06:00. Combining it with Kumo suggested 27, giving the duty lead a reason to free four more slots or ask for backup. Thirty incidents arrived in that window. In that shift, reserving those four extra slots would reduce the number above capacity from seven to three. Across 1,792 shifts at 64 sites, the rule plus Kumo left **242 fewer incidents above planned capacity** and **1,832 fewer review slots unused** than the rule alone. That gives the duty lead a way to cover incoming work while keeping time available for investigations already underway. GUIDE measures arrivals. Actual time saved depends on the team's handling times and staffing. [Worked example and Kumo replay](qualification/shift-capacity/README.md)

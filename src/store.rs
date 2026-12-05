@@ -212,6 +212,31 @@ impl Store {
             Backend::Elastic(es) => es.findings(tenant, ids),
         }
     }
+    pub(crate) fn investigation_source(
+        &mut self,
+        scope: &crate::investigation::Scope,
+        finding: &str,
+        revision: &str,
+    ) -> Result<(Value, Value, bool)> {
+        scope.check(finding, revision)?;
+        match &mut self.0 {
+            Backend::Postgres(db) => pg::investigation(db, scope, finding, revision),
+            Backend::Elastic(es) => es.investigation(scope, finding, revision),
+        }
+    }
+    pub fn export_investigation(
+        &mut self,
+        scope: &crate::investigation::Scope,
+        finding: &str,
+        revision: &str,
+    ) -> Result<(Value, bool)> {
+        let (alert, report, current) = self.investigation_source(scope, finding, revision)?;
+        Ok((
+            crate::investigation::project(scope, finding, revision, &alert, &report)?,
+            current,
+        ))
+    }
+
     pub fn recover_handoff(
         &mut self,
         receipt: &Value,
@@ -277,20 +302,36 @@ impl Store {
     }
 }
 
-fn private_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
+fn private_file_options(path: &Path, limit: usize, host_owned: bool) -> Result<Vec<u8>> {
+    let mut flags = rustix::fs::OFlags::NONBLOCK;
+    if host_owned {
+        flags |= rustix::fs::OFlags::NOFOLLOW;
+    }
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
+        .custom_flags(flags.bits() as i32)
         .open(path)?;
     let info = file.metadata()?;
     ensure!(
         info.is_file() && info.mode() & 0o077 == 0,
         "expected a private regular file"
     );
+    if host_owned {
+        ensure!(
+            info.uid() == rustix::process::geteuid().as_raw() || info.uid() == 0,
+            "expected a host-owned private file"
+        );
+    }
     let mut bytes = Vec::new();
     file.take((limit as u64) + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= limit, "private file exceeds limit");
     Ok(bytes)
+}
+pub(crate) fn trusted_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    private_file_options(path, limit, true)
+}
+fn private_file(path: &Path, limit: usize) -> Result<Vec<u8>> {
+    private_file_options(path, limit, false)
 }
 
 pub fn sync(

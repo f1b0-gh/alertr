@@ -74,6 +74,31 @@ pub(super) fn findings(db: &mut Client, tenant: &str, ids: &[String]) -> Result<
         .collect()
 }
 
+pub(super) fn investigation(
+    db: &mut Client,
+    scope: &crate::investigation::Scope,
+    finding: &str,
+    revision: &str,
+) -> Result<(Value, Value, bool)> {
+    // One statement observes the immutable row and its head under the same MVCC snapshot.
+    let row = db
+        .query_opt(
+            "SELECT a.alert,a.validated_with,h.revision=a.revision
+        FROM alertr.alert a JOIN alertr.alert_head h USING (tenant,site_id,finding_id)
+        WHERE a.tenant=$1 AND a.site_id=$2 AND a.finding_id=$3 AND a.revision=$4
+        AND octet_length(a.alert::text)<=$5 AND octet_length(a.validated_with::text)<=$5",
+            &[
+                &scope.tenant,
+                &scope.site,
+                &finding,
+                &revision,
+                &i32::try_from(crate::investigation::MAX_SOURCE)?,
+            ],
+        )?
+        .context(crate::codec::Refusal("investigation revision unavailable"))?;
+    Ok((row.try_get(0)?, row.try_get(1)?, row.try_get(2)?))
+}
+
 pub(super) fn recover(db: &mut impl GenericClient, receipt: &Value) -> Result<bool> {
     let row = db.query_opt(
         "SELECT receipt FROM alertr.workflow_receipt WHERE handoff_id=$1",

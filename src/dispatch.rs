@@ -62,6 +62,16 @@ pub struct Process {
     pub guarded_decisions_sha256: Option<String>,
     #[arg(long)]
     pub foundation_executor: Option<PathBuf>,
+    /// Private intent file for a standalone metered operation. Reuse this path on recovery.
+    #[arg(
+        long,
+        requires = "foundation_executor",
+        conflicts_with = "workflow_handoff"
+    )]
+    pub consultation_operation: Option<PathBuf>,
+    /// Ordinal selected by the operator for an explicitly authorized attempt.
+    #[arg(long, requires="foundation_executor",value_parser=clap::value_parser!(u32).range(1..))]
+    pub consultation_attempt: Option<u32>,
     #[arg(long,default_value_t=180,value_parser=clap::value_parser!(u64).range(1..=1800))]
     pub timeout: u64,
     #[arg(long,default_value_t=3600,value_parser=clap::value_parser!(u64).range(1..=3600))]
@@ -143,6 +153,41 @@ fn parse_as<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
 }
 fn optional(path: Option<&Path>, limit: usize) -> Result<Option<Vec<u8>>> {
     path.map(|p| read(p, limit)).transpose()
+}
+
+fn standalone_operation(path: &Path, inputs: &str) -> Result<String> {
+    use std::{
+        fs::File,
+        io::{Read, Write},
+    };
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut random = [0u8; 32];
+    File::open("/dev/urandom")?.read_exact(&mut random)?;
+    let id = hex::encode(random);
+    let intent = json!({"format":"alertr.consultation-operation/1","operation_id":id,"inputs_sha256":inputs});
+    let mut staged = tempfile::NamedTempFile::new_in(dir)?;
+    staged.write_all(&canonical(&intent)?)?;
+    staged.as_file().sync_all()?;
+    match staged.persist_noclobber(path) {
+        Ok(_) => {}
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.error.into()),
+    }
+    File::open(dir)?.sync_all()?;
+    let saved = parse(&crate::store::trusted_file(path, 4096)?)?;
+    require(
+        saved["format"] == "alertr.consultation-operation/1"
+            && saved["inputs_sha256"] == inputs
+            && saved["operation_id"].as_str().is_some_and(is_digest),
+        "consultation operation bound to different inputs",
+    )?;
+    Ok(saved["operation_id"]
+        .as_str()
+        .context("missing operation identity")?
+        .into())
 }
 
 pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
@@ -237,12 +282,40 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
             .all(|(id, rev)| ids.contains(id) && is_digest(rev)),
         "invalid predecessor identity or revision",
     )?;
+    let metered = executor.as_ref().is_some_and(|e| e.is_metered());
+    require(
+        metered || (args.consultation_operation.is_none() && args.consultation_attempt.is_none()),
+        "consultation options require a metered executor",
+    )?;
+    let operation = if metered {
+        let inputs = sha(&canonical(
+            &json!({"binding":sha(&binding_bytes),"findings":sha(&canonical(&serde_json::to_value(&findings)?)?),
+            "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"match_receipt":matches.digest,"cutoff":args.cutoff,
+            "tickets":ticket_bytes.as_deref().map(sha),"executor":executor_bytes.as_deref().map(sha),
+            "guarded_decisions":args.guarded_decisions_sha256,"predecessors":pred_data.as_deref().map(sha)}),
+        )?);
+        let id = match &args.handoff_id {
+            Some(id) => id.clone(),
+            None => standalone_operation(
+                args.consultation_operation
+                    .as_deref()
+                    .context("standalone metering requires --consultation-operation")?,
+                &inputs,
+            )?,
+        };
+        Some((id, inputs))
+    } else {
+        None
+    };
     let receipt = if let Some(job) = &args.handoff_id {
         let ack = json!({"format":"alertr.workflow-ack/1","handoff_id":job,"findings_sha256":digest,"committed":findings.len()});
         let mut inputs = json!({"binding":sha(&binding_bytes),"cutoff":args.cutoff,"match_receipt":matches.digest,
             "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"executor":executor_bytes.as_deref().map(sha),
             "tickets":ticket_bytes.as_deref().map(sha),"predecessors":pred_data.as_deref().map(sha),
             "ecspect":args.ecspect,"catalogue":args.catalogue,"timeout":args.timeout,"validation_timeout":args.validation_timeout});
+        if let Some(attempt) = args.consultation_attempt {
+            inputs["consultation_attempt"] = json!(attempt);
+        }
         // Jobs submitted before the optional handoff keep their original replay identity.
         if let Some(pin) = &args.guarded_decisions_sha256 {
             inputs["guarded_decisions_sha256"] = json!(pin);
@@ -258,6 +331,23 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
     let mut items = findings
         .iter()
         .map(|f| {
+            let admitted = operation
+                .as_ref()
+                .map(|(op, inputs)| {
+                    executor
+                        .as_ref()
+                        .context("missing metered executor")?
+                        .for_operation(
+                            &binding.tenant,
+                            &binding.site_id,
+                            op,
+                            &f.publication_id,
+                            inputs,
+                            &args.cutoff,
+                            args.consultation_attempt.unwrap_or(1),
+                        )
+                })
+                .transpose()?;
             let mut alert = consolidate(
                 f,
                 &binding,
@@ -265,7 +355,7 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
                 &matches,
                 &args.cutoff,
                 &tickets,
-                executor.as_ref(),
+                admitted.as_ref().or(executor.as_ref()),
                 args.timeout,
             )?;
             if let Some(bundle) = guarded
@@ -296,5 +386,32 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
         store.persist_batch(&items, &report, &previous)?;
         items.sort_by_key(|v| v["event"]["id"].as_str().and_then(|id| positions.get(id)));
         Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod consultation_tests {
+    use super::*;
+    #[test]
+    fn standalone_operation_is_durable_and_refuses_substitution() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("operation");
+        let inputs = sha(b"original");
+        let ids = std::thread::scope(|s| -> Result<_> {
+            let first = s.spawn(|| standalone_operation(&path, &inputs));
+            let second = s.spawn(|| standalone_operation(&path, &inputs));
+            Ok([
+                first
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("first operation panicked"))?,
+                second
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("second operation panicked"))?,
+            ])
+        });
+        let [first, second] = ids?;
+        assert_eq!(first?, second?);
+        assert!(standalone_operation(&path, &sha(b"substituted")).is_err());
+        Ok(())
     }
 }
