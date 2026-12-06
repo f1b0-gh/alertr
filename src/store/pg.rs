@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result, ensure};
-use postgres::{Client, GenericClient};
+use postgres::{Client, GenericClient, types::Type};
 use serde_json::{Value, json};
 
 use super::{
@@ -35,11 +35,17 @@ pub(super) fn register(db: &mut Client, b: &Binding) -> Result<()> {
     Ok(tx.commit()?)
 }
 
+// Typed parameters let the driver bind and execute these one-shot statements in one exchange.
 pub(super) fn admitted(db: &mut impl GenericClient, b: &Binding) -> Result<()> {
-    let row = db.query_opt(
+    let row = db.query_typed_opt(
         "SELECT binding FROM alertr.ingest_binding WHERE
         tenant=$1 AND endpoint=$2 AND receipt_sha256=$3 AND site_id=$4",
-        &[&b.tenant, &b.endpoint, &b.receipt_sha256, &b.site_id],
+        &[
+            (&b.tenant, Type::TEXT),
+            (&b.endpoint, Type::TEXT),
+            (&b.receipt_sha256, Type::TEXT),
+            (&b.site_id, Type::TEXT),
+        ],
     )?;
     let stored: Option<Value> = row.map(|r| r.try_get(0)).transpose()?;
     ensure!(
@@ -100,9 +106,9 @@ pub(super) fn investigation(
 }
 
 pub(super) fn recover(db: &mut impl GenericClient, receipt: &Value) -> Result<bool> {
-    let row = db.query_opt(
+    let row = db.query_typed_opt(
         "SELECT receipt FROM alertr.workflow_receipt WHERE handoff_id=$1",
-        &[&job_id(receipt)?],
+        &[(&job_id(receipt)?, Type::TEXT)],
     )?;
     if let Some(row) = row {
         ensure!(
@@ -131,13 +137,14 @@ fn persist(
     );
     admitted(db, &binding)?;
     let scope = serde_json::to_string(&[tenant, finding])?;
-    db.query_one(
+    db.query_typed_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-        &[&scope],
+        &[(&scope, Type::TEXT)],
     )?;
-    if let Some(row) = db.query_opt(
+    // Read the winner under a fresh READ COMMITTED snapshot after acquiring the lock.
+    if let Some(row) = db.query_typed_opt(
         "SELECT alert FROM alertr.alert WHERE revision=$1",
-        &[&revision],
+        &[(&revision, Type::TEXT)],
     )? {
         ensure!(
             row.try_get::<_, Value>(0)? == *alert,
@@ -145,10 +152,10 @@ fn persist(
         );
         return Ok(());
     }
-    let head = db.query_opt(
+    let head = db.query_typed_opt(
         "SELECT site_id,revision,generation FROM alertr.current_alert
         WHERE tenant=$1 AND finding_id=$2",
-        &[&tenant, &finding],
+        &[(&tenant, Type::TEXT), (&finding, Type::TEXT)],
     )?;
     let generation = match head {
         Some(row) => {
@@ -168,14 +175,32 @@ fn persist(
             1
         }
     };
-    db.execute("INSERT INTO alertr.alert
+    db.execute_typed(
+        "INSERT INTO alertr.alert
         (tenant,site_id,finding_id,revision,previous_revision,generation,endpoint,receipt_sha256,alert,validated_with)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
-        &[&tenant,&site,&finding,&revision,&previous,&generation,&binding.endpoint,&binding.receipt_sha256,&alert,&report])?;
-    db.execute(
+        &[
+            (&tenant, Type::TEXT),
+            (&site, Type::TEXT),
+            (&finding, Type::TEXT),
+            (&revision, Type::TEXT),
+            (&previous, Type::TEXT),
+            (&generation, Type::INT8),
+            (&binding.endpoint, Type::TEXT),
+            (&binding.receipt_sha256, Type::TEXT),
+            (&alert, Type::JSONB),
+            (&report, Type::JSONB),
+        ],
+    )?;
+    db.execute_typed(
         "INSERT INTO alertr.alert_head (tenant,site_id,finding_id,revision) VALUES ($1,$2,$3,$4)
         ON CONFLICT (tenant,finding_id) DO UPDATE SET revision=EXCLUDED.revision",
-        &[&tenant, &site, &finding, &revision],
+        &[
+            (&tenant, Type::TEXT),
+            (&site, Type::TEXT),
+            (&finding, Type::TEXT),
+            (&revision, Type::TEXT),
+        ],
     )?;
     Ok(())
 }
@@ -190,18 +215,22 @@ pub(super) fn commit_handoff(
 ) -> Result<()> {
     let job = job_id(receipt)?;
     let mut tx = db.transaction()?;
-    tx.query_one(
+    tx.query_typed_one(
         "SELECT pg_advisory_xact_lock(hashtextextended($1,73921))",
-        &[&job],
+        &[(&job, Type::TEXT)],
     )?;
     if !recover(&mut tx, receipt)? {
         let mut revisions = BTreeMap::new();
         for item in items {
             let finding = string(item, "/event/id")?;
             let payload = native.get(finding).context("missing native finding")?;
-            tx.query_one(
+            tx.query_typed_one(
                 "SELECT lookout.project_detectr($1,$2,$3)",
-                &[&string(item, "/tenant")?, &finding, &payload],
+                &[
+                    (&string(item, "/tenant")?, Type::TEXT),
+                    (&finding, Type::TEXT),
+                    (&payload, Type::TEXT),
+                ],
             )?;
             persist(
                 &mut tx,
@@ -211,9 +240,13 @@ pub(super) fn commit_handoff(
             )?;
             revisions.insert(finding, string(item, "/alertr/revision")?);
         }
-        tx.execute(
+        tx.execute_typed(
             "INSERT INTO alertr.workflow_receipt(handoff_id,receipt,revisions) VALUES ($1,$2,$3)",
-            &[&job, &receipt, &serde_json::to_value(revisions)?],
+            &[
+                (&job, Type::TEXT),
+                (&receipt, Type::JSONB),
+                (&serde_json::to_value(revisions)?, Type::JSONB),
+            ],
         )?;
     }
     Ok(tx.commit()?)
