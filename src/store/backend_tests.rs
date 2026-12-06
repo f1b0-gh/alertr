@@ -240,6 +240,82 @@ fn elastic_prepared_handoff_recovery_and_scoped_custody() -> Result<()> {
 
 #[test]
 #[ignore = "requires ALERTR_TEST_PG_DESTINATION pointing to a disposable database"]
+fn postgres_competing_successors_observe_the_committed_head() -> Result<()> {
+    let file = env::var("ALERTR_TEST_PG_DESTINATION")?;
+    let path = Path::new(&file);
+    let mut store = Store::open(Some(path), None)?;
+    store.init()?;
+    let dir = tempdir()?;
+    let b = binding(&sha(dir.path().as_os_str().as_encoded_bytes()));
+    store.register(&b)?;
+    let id = sha(b.tenant.as_bytes());
+    let first = alert(&b, &id, "first")?;
+    let initial_revision = string(&first, "/alertr/revision")?;
+    store.persist_batch(std::slice::from_ref(&first), &json!({}), &BTreeMap::new())?;
+
+    let candidates = [alert(&b, &id, "left")?, alert(&b, &id, "right")?];
+    // Open both writers before starting the race so setup failure cannot strand a peer.
+    let clients = [
+        Store::open(Some(path), None)?,
+        Store::open(Some(path), None)?,
+    ];
+    let predecessors = BTreeMap::from([(id.clone(), initial_revision.to_owned())]);
+    let barrier = std::sync::Barrier::new(2);
+    let results = thread::scope(|s| -> Result<Vec<_>> {
+        let writers: Vec<_> = clients
+            .into_iter()
+            .zip(&candidates)
+            .map(|(mut client, alert)| {
+                let start = &barrier;
+                let expected = &predecessors;
+                s.spawn(move || {
+                    start.wait();
+                    client.persist_batch(std::slice::from_ref(alert), &json!({}), expected)
+                })
+            })
+            .collect();
+        writers
+            .into_iter()
+            .map(|w| w.join().map_err(|_| anyhow::anyhow!("writer panicked")))
+            .collect()
+    })?;
+    let winners: Vec<_> = results
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.is_ok())
+        .collect();
+    assert_eq!(winners.len(), 1);
+    let winner = winners[0].0;
+    let refused = results[1 - winner]
+        .as_ref()
+        .err()
+        .context("missing predecessor refusal")?;
+    assert!(
+        refused
+            .to_string()
+            .contains("stale predecessor or site conflict")
+    );
+
+    store.persist_batch(std::slice::from_ref(&first), &json!({}), &BTreeMap::new())?;
+    let Backend::Postgres(db) = &mut store.0 else {
+        bail!("requires a PostgreSQL file")
+    };
+    let history = db.query("SELECT alert,previous_revision FROM alertr.alert WHERE tenant=$1 AND finding_id=$2 ORDER BY generation", &[&b.tenant,&id])?;
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].try_get::<_, Value>(0)?, first);
+    assert_eq!(history[1].try_get::<_, Value>(0)?, candidates[winner]);
+    assert_eq!(history[1].try_get::<_, String>(1)?, initial_revision);
+    let head = db.query_one(
+        "SELECT alert,generation FROM alertr.current_alert WHERE tenant=$1 AND finding_id=$2",
+        &[&b.tenant, &id],
+    )?;
+    assert_eq!(head.try_get::<_, Value>(0)?, candidates[winner]);
+    assert_eq!(head.try_get::<_, i64>(1)?, 2);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires ALERTR_TEST_PG_DESTINATION pointing to a disposable database"]
 fn postgres_batch_rollback_and_historical_replay() -> Result<()> {
     let file = env::var("ALERTR_TEST_PG_DESTINATION")?;
     let path = Path::new(&file);
