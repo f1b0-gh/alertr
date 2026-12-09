@@ -9,7 +9,7 @@ The root fields `@timestamp`, `ecspect`, `event` and `rule` come directly from t
 | JSON field | Meaning |
 | --- | --- |
 | `event.id` | Original Detectr finding publication ID. This is the Elasticsearch document ID across revisions. Lookout can join on `(tenant, event.id)`. |
-| `tenant`, `site.id` | The site fixed at acquisition from the incoming S3 bucket in the tenant’s endpoint. |
+| `tenant`, `site.id` | The tenant and site from the registered binding for the versioned S3 object. |
 | `@timestamp`, `rule.id`, `host.name`, `message` | Native observation time, matched rule, observed host and a readable statement of the source evidence. |
 | `alertr.evidence` | The versioned object and mapping, raw line and checksum, native source event, match receipt and package hashes. For a Security 4697 observation the facts include the registered service name and executable. |
 | `alertr.capabilities` | Each capability’s outcome. A verified ticket nomination carries a candidate ID, revision, source digest and verbatim passage. |
@@ -22,7 +22,7 @@ The root fields `@timestamp`, `ecspect`, `event` and `rule` come directly from t
 
 ### Attach a guarded decision
 
-The trusted caller can pass `--guarded-decisions FILE --guarded-decisions-sha256 PIN` to `alertr process`. Obtain the expected SHA-256 from the independent admission record that binds Detectr's guarded output to the finding and site. A digest supplied by the worker alongside its proposal establishes only that the bytes match. If an admission workflow accepts proposals, Detectr provides `GuardedDecision::verify_proposal` to check them against the decision recomputed from admitted inputs.
+Pass `--guarded-decisions FILE --guarded-decisions-sha256 PIN` to `alertr process` to attach decisions supplied by a trusted caller. Alertr compares the bundle bytes with the SHA-256 from the independent admission record before checking each decision’s scope.
 
 The JSON file has `format` equal to `alertr.guarded-decisions/1`, the ingest-bound `tenant` and `site_id`, and a `decisions` object keyed by Detectr finding publication ID. Each value is the complete `detectr.guarded-decision/1` object. A bundle can cover a subset of a finding batch. Alertr checks the tenant, site, publication, rule, package digest, single source occurrence and evaluation cutoff before publishing. Version 1 accepts cutoffs exactly representable in Detectr's whole Unix seconds. A workflow replay also binds the bundle digest. Deliver a changed decision as a successor with the current revision as predecessor. Run `cargo test --locked --test guarded_decision` to exercise the LSASS guard and occurrence binding locally. [Worked LSASS example](design.md#publishing-an-lsass-access-assessment)
 
@@ -98,7 +98,7 @@ The native CLI compiles the catalogue once per submitted batch. The cold check o
 
 Add `--foundation-executor foundation.json --tickets tickets.json` to the process command. An omitted executor or `{"enabled":false}` disables the lookup. The file `{"enabled":true,"profile":"bm25"}` selects local lexical ranking. The `cpu` profile calls a quantized Foundation-Sec worker. The `cuda` profile calls the qualified GPU worker. [Executor setup and model pins](foundation-executor.md)
 
-Each ticket carries `id`, `revision`, `text`, `tenant`, `site_id` and `available_at`. Supply up to four eligible tickets. Alertr checks the tenant, site and time, then sends the three observed facts and only the eligible IDs and texts to the selected ranker. A verified citation appears as a possible related change for human review. Failure of an optional inference produces a partial revision with verified evidence and unresolved authorization.
+Each ticket carries `id`, `revision`, `text`, `tenant`, `site_id` and `available_at`. Supply up to four eligible tickets. Alertr filters by tenant, site and availability. BM25 and CPU use the event time. CUDA uses the evidence cutoff. The ranker receives the observed host, service and executable, and each eligible ticket’s ID and text. A verified citation appears as a possible related change for human review. Failure of an optional inference produces a partial revision with verified evidence and unresolved authorization.
 
 ## Read and deliver
 

@@ -1,6 +1,6 @@
 # Investigating a published Alertr revision
 
-A trusted local launcher can export a read-only evidence view from either configured SIEM. Give the launcher its own mode-0600 scope file, written by the operator. Its JSON has three required strings, for example `{"tenant":"acme","site":"north","audience":"analysts"}`. The host selects the destination and scope file. An analyst-facing service must derive that selection from its authenticated user and configured audience grants.
+A trusted local launcher can export a read-only evidence view from either configured SIEM. Give the launcher its own mode-0600 scope file, written by the operator. Its JSON has three required strings, for example `{"tenant":"acme","site":"north","audience":"analysts"}`. The operator selects the destination and the scope file on the Alertr host. The command checks the stored alert against the requested tenant, site, finding and revision.
 
 ```sh
 umask 077
@@ -11,7 +11,7 @@ alertr --destination /etc/alertr/alerts.json investigation export \
 
 The `alertr.investigation-input/1` manifest contains the original finding and revision IDs, tenant, site, cutoff, the `alert-facts/1` projection, an exact UTF-8 snapshot string, and the SHA-256 of that string. Hash the decoded string bytes directly. Each citation pairs the original fact’s JSON pointer with its field and value. The projection includes the source record references, rule ID, observation time, registered ECSpect class and activity, validation provenance when present, and capability statuses. The full record’s canonical revision is verified before projection. Ingest coordinates, ticket text and model replies stay in the source store.
 
-A trusted local Ladyness host opens the manifest under the same audience, records a cited proposal, and supplies a review file. Display that review with the Alertr host command below. Supply the original trusted Ladyness output from a host-controlled location. The envelope is a local review record whose authenticity comes from its producer and transport.
+To inspect a cited Ladyness review, supply the review file from the trusted local host and the scope used for the export. Alertr checks the review against the stored revision and its projected facts.
 
 ```sh
 alertr --destination /etc/alertr/alerts.json investigation inspect \
