@@ -2,6 +2,8 @@
 
 Alertr turns a Detectr finding into a versioned alert in PostgreSQL or Elasticsearch. It verifies the rule match against the original Windows event and records the source line, its checksum and the ingest-bound site. For example, the sample alert shows that Windows recorded installation of the `AshLogRotate` service on `FILE-01.office.example`, with `C:\Windows\System32\ashlogrotate.exe` as its executable. [Example alert](qualification/alert-example.json) · [Alert fields](docs/first-processing.md#object-and-identity)
 
+Build the CLI from the main revision below. For a first run, choose the destination before registering a source binding. Keep the finding and its original match and raw receipts together for replay. [alertr source, `45c4ccda`](https://github.com/f1b0-gh/alertr/tree/45c4ccda5b118cc5fea388f79d886a51d32332cc)
+
 ## Publish an alert
 
 On Linux, install Rust, `pkg-config` and the OpenSSL development headers. The Cargo manifest uses the finding contract at `../detectr/finding-contract`. The Rust tests also use Detectr and its sibling path dependencies. From the Alertr checkout, build the binaries and list the commands.
