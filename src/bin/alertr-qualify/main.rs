@@ -19,6 +19,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Trial {
+    /// Rank one already-eligible worker-format ticket request from standard input with production BM25.
+    TicketBm25,
     /// Rebuild the native Scenar findings from the pinned S3 acquisition.
     NativeFindings {
         archive_run: PathBuf,
@@ -61,6 +63,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let report = match Cli::parse().command {
+        Trial::TicketBm25 => gpu::ticket_bm25()?,
         Trial::NativeFindings {
             archive_run,
             detectr,

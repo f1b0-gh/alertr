@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::codec::{canonical, is_digest, parse, require, sha};
 use crate::executor::Executor;
 
+mod bm25;
 mod guarded;
 mod ticket;
 pub use guarded::GuardedDecisions;
@@ -406,6 +407,23 @@ pub fn consolidate(
     executor: Option<&Executor>,
     timeout: u64,
 ) -> Result<Value> {
+    consolidate_in(
+        finding, binding, records, matches, cutoff, tickets, executor, timeout, None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn consolidate_in(
+    finding: &Finding,
+    binding: &Binding,
+    records: &Records<'_>,
+    matches: &Matches,
+    cutoff: &str,
+    tickets: &[Ticket],
+    executor: Option<&Executor>,
+    timeout: u64,
+    journal: Option<&mut dyn crate::store::ConsultationJournal>,
+) -> Result<Value> {
     require(
         binding.tenant == finding.tenant,
         "finding outside ingest tenant",
@@ -425,14 +443,17 @@ pub fn consolidate(
     )?;
     let rule = native_rule(finding, matches, observed)?;
     let (facts, message) = evidence(&record, binding, rule)?;
-    let candidates = if executor.is_some() {
-        ticket::eligible(tickets, binding, limit)?
-    } else {
-        Vec::new()
+    let candidates = match executor {
+        // Preserve the original CUDA executor's evidence-cutoff contract.
+        Some(Executor::Foundation(f)) if f.profile() == crate::executor::ModelProfile::Cuda => {
+            ticket::eligible(tickets, binding, limit)?
+        }
+        Some(_) => ticket::eligible(tickets, binding, observed)?,
+        None => Vec::new(),
     };
-    let optional = ticket::consult(executor, &facts, &candidates, timeout)?;
+    let optional = ticket::consult(executor, &facts, &candidates, timeout, journal)?;
     let outcome = match optional["status"].as_str() {
-        Some("timeout" | "unavailable" | "invalid") => "partial",
+        Some("timeout" | "unavailable" | "invalid" | "indeterminate") => "partial",
         _ => "complete",
     };
     let mut alert = finding.event.clone();

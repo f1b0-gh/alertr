@@ -32,6 +32,8 @@ const MAX_OUTPUT: usize = 32768;
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    #[serde(default)]
+    profile: ModelProfile,
     enabled: bool,
     runtime: PathBuf,
     runtime_sha256: String,
@@ -51,12 +53,25 @@ struct CostrConfig {
 }
 
 #[derive(Clone)]
-pub struct Executor(Config, Option<Operation>);
+pub enum Executor {
+    Bm25,
+    Foundation(Box<Foundation>),
+}
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ModelProfile {
+    #[default]
+    Cuda,
+    Cpu,
+}
+#[derive(Clone)]
+pub struct Foundation(Config, Option<Operation>, Option<Instant>);
 #[derive(Clone)]
 struct Operation {
     consultation: String,
     inputs: String,
     cutoff: String,
+    recover_only: bool,
 }
 
 fn valid_endpoint(value: &str) -> bool {
@@ -114,6 +129,9 @@ pub fn parse_executor(raw: &[u8]) -> Result<Option<Executor>> {
         )?;
         return Ok(None);
     }
+    if data == serde_json::json!({"enabled":true,"profile":"bm25"}) {
+        return Ok(Some(Executor::Bm25));
+    }
     // Unknown configuration fields and parse errors can carry credentials.
     let config: Config = serde_json::from_value(data)
         .map_err(|_| crate::codec::Refusal("invalid executor configuration"))?;
@@ -123,6 +141,7 @@ pub fn parse_executor(raw: &[u8]) -> Result<Option<Executor>> {
             && config.component.is_absolute()
             && is_digest(&config.runtime_sha256)
             && is_digest(&config.component_sha256)
+            && (config.profile != ModelProfile::Cpu || config.costr.is_some())
             && valid_endpoint(&config.endpoint)
             && config.costr.as_ref().is_none_or(|c| {
                 [&c.tenant, &c.site]
@@ -138,13 +157,15 @@ pub fn parse_executor(raw: &[u8]) -> Result<Option<Executor>> {
             }),
         "invalid executor configuration",
     )?;
-    Ok(Some(Executor(config, None)))
+    Ok(Some(Executor::Foundation(Box::new(Foundation(
+        config, None, None,
+    )))))
 }
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Failure {
-    #[error("consultation identity already bound to different inputs")]
-    Conflict,
+    #[error("consultation result indeterminate")]
+    Indeterminate,
     #[error("executor deadline exceeded")]
     Timeout,
     #[error("invalid executor response")]
@@ -158,9 +179,10 @@ pub(crate) enum Failure {
 impl Failure {
     pub(crate) fn status(&self) -> &'static str {
         match self {
+            Self::Indeterminate => "indeterminate",
             Self::Timeout => "timeout",
             Self::Invalid => "invalid",
-            Self::Conflict | Self::Unavailable | Self::Io(_) => "unavailable",
+            Self::Unavailable | Self::Io(_) => "unavailable",
         }
     }
 }
@@ -217,15 +239,30 @@ fn descriptor(file: &File) -> String {
 }
 
 impl Executor {
-    pub fn component_sha256(&self) -> &str {
-        &self.0.component_sha256
-    }
-    pub fn runtime_sha256(&self) -> &str {
-        &self.0.runtime_sha256
+    pub fn is_metered(&self) -> bool {
+        matches!(self, Self::Foundation(exec) if exec.0.costr.is_some())
     }
 
-    pub fn is_metered(&self) -> bool {
-        self.0.costr.is_some()
+    pub(crate) fn start_budget(&mut self, seconds: u64) -> Result<()> {
+        let Self::Foundation(exec) = self else {
+            anyhow::bail!("consultation budget requires a Foundation executor")
+        };
+        exec.2 = Some(
+            Instant::now()
+                .checked_add(Duration::from_secs(seconds))
+                .ok_or(crate::codec::Refusal(
+                    "consultation budget exceeds clock range",
+                ))?,
+        );
+        Ok(())
+    }
+
+    pub(crate) fn recover_only(&mut self) {
+        if let Self::Foundation(exec) = self
+            && let Some(operation) = &mut exec.1
+        {
+            operation.recover_only = true;
+        }
     }
 
     /// The caller has already checked the ingest binding and durable operation identity.
@@ -240,12 +277,15 @@ impl Executor {
         cutoff: &str,
         attempt: u32,
     ) -> Result<Self> {
+        let Self::Foundation(exec) = self else {
+            anyhow::bail!("metering requires a Foundation executor");
+        };
         require(
             is_digest(operation) && is_digest(finding) && is_digest(inputs) && attempt > 0,
             "invalid consultation identity",
         )?;
         require(
-            self.0
+            exec.0
                 .costr
                 .as_ref()
                 .is_some_and(|c| c.tenant == tenant && c.site == site),
@@ -260,18 +300,54 @@ impl Executor {
             "related_change",
             attempt
         ]);
-        Ok(Self(
-            self.0.clone(),
+        Ok(Self::Foundation(Box::new(Foundation(
+            exec.0.clone(),
             Some(Operation {
                 consultation: crate::codec::sha(&crate::codec::canonical(&key)?),
                 inputs: inputs.into(),
                 cutoff: cutoff.into(),
+                recover_only: false,
             }),
-        ))
+            exec.2,
+        ))))
+    }
+}
+
+impl Foundation {
+    pub(crate) fn profile(&self) -> ModelProfile {
+        self.0.profile
+    }
+    pub fn component_sha256(&self) -> &str {
+        &self.0.component_sha256
+    }
+    pub fn runtime_sha256(&self) -> &str {
+        &self.0.runtime_sha256
+    }
+    pub(crate) fn metered(&self) -> bool {
+        self.0.costr.is_some()
+    }
+
+    pub(crate) fn recovery_only(&self) -> bool {
+        self.1.as_ref().is_some_and(|op| op.recover_only)
     }
 
     pub(crate) fn consultation_id(&self) -> Option<&str> {
         self.1.as_ref().map(|o| o.consultation.as_str())
+    }
+
+    pub(crate) fn task_digest(&self, metadata: &Value) -> Result<String> {
+        let operation = self.1.as_ref().ok_or(crate::codec::Refusal(
+            "missing admitted consultation operation",
+        ))?;
+        Ok(crate::codec::sha(&crate::codec::canonical(
+            &serde_json::json!([
+                "alertr.consultation-inputs/1",
+                operation.consultation,
+                operation.inputs,
+                operation.cutoff,
+                metadata
+            ]),
+        )?))
     }
 
     fn register(
@@ -287,13 +363,7 @@ impl Executor {
             .1
             .as_ref()
             .context("missing admitted consultation operation")?;
-        let task = crate::codec::sha(&crate::codec::canonical(&serde_json::json!([
-            "alertr.consultation-inputs/1",
-            operation.consultation,
-            operation.inputs,
-            operation.cutoff,
-            metadata
-        ]))?);
+        let task = self.task_digest(metadata)?;
         let token = String::from_utf8(crate::store::trusted_file(&config.bearer_file, 4096)?)?;
         let token = token.strip_suffix('\n').unwrap_or(&token);
         require(
@@ -322,9 +392,6 @@ impl Executor {
             .header("X-Costr-Task", task)
             .json(&serde_json::json!({"request_sha256":crate::codec::sha(request)}))
             .send()?;
-        if response.status() == reqwest::StatusCode::CONFLICT {
-            return Err(Failure::Conflict.into());
-        }
         require(response.status().is_success(), "consultation unavailable")?;
         let mut body = Vec::new();
         response.take(4097).read_to_end(&mut body)?;
@@ -359,17 +426,30 @@ impl Executor {
         if !(1..=1800).contains(&timeout) {
             return Err(Failure::Timeout);
         }
-        let deadline = Instant::now() + Duration::from_secs(timeout);
+        let per_finding = Instant::now() + Duration::from_secs(timeout);
+        let deadline = self.2.map_or(per_finding, |batch| batch.min(per_finding));
+        remaining(deadline)?;
         let runtime = pinned(&self.0.runtime, &self.0.runtime_sha256, false, deadline)?;
         let component = pinned(&self.0.component, &self.0.component_sha256, true, deadline)?;
         let endpoint = match &self.0.costr {
             Some(config) => self
                 .register(config, metadata, payload, deadline)
-                .map_err(|err| err.downcast::<Failure>().unwrap_or(Failure::Unavailable))?,
+                .map_err(|err| {
+                    if Instant::now() >= deadline
+                        || err
+                            .downcast_ref::<reqwest::Error>()
+                            .is_some_and(reqwest::Error::is_timeout)
+                    {
+                        Failure::Timeout
+                    } else {
+                        Failure::Unavailable
+                    }
+                })?,
             None => self.0.endpoint.clone(),
         };
+        remaining(deadline)?;
         let mut child = Command::new(descriptor(&runtime))
-            .args(["run", "-Scli", "-Shttp", "-Sp3"])
+            .args(["run", "-Ccache=n", "-Scli", "-Shttp", "-Sp3"])
             .arg(descriptor(&component))
             .arg(endpoint)
             .env_clear()
@@ -384,11 +464,18 @@ impl Executor {
             let _signal = kill_process_group(Pid::from_child(&child), Signal::KILL);
             let _fallback = child.kill();
         }
-        let status = child.wait()?;
-        let output = result?;
+        let ambiguous = |failure: Failure| {
+            if self.metered() {
+                Failure::Indeterminate
+            } else {
+                failure
+            }
+        };
+        let status = child.wait().map_err(|e| ambiguous(e.into()))?;
+        let output = result.map_err(|e| ambiguous(e.into()))?;
         if !status.success() {
-            return Err(Failure::Unavailable);
+            return Err(ambiguous(Failure::Unavailable));
         }
-        parse(&output.stdout).map_err(|_| Failure::Invalid)
+        parse(&output.stdout).map_err(|_| ambiguous(Failure::Invalid))
     }
 }

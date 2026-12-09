@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS alertr.alert_head (
     FOREIGN KEY (tenant, site_id, finding_id, revision)
         REFERENCES alertr.alert (tenant, site_id, finding_id, revision)
 );
+CREATE TABLE IF NOT EXISTS alertr.consultation (
+    call_id text PRIMARY KEY, task_sha256 text NOT NULL, capability jsonb
+);
 CREATE TABLE IF NOT EXISTS alertr.workflow_receipt (
     handoff_id text PRIMARY KEY,
     receipt jsonb NOT NULL,

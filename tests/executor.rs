@@ -161,7 +161,7 @@ fn executor_transmits_exact_request_and_checks_citations_and_gpu_metadata() -> R
         metadata["device"] = json!(device);
         let answer = json!({"status":"ok","answer":{"nomination":nomination,"execution":metadata}});
         let commands = format!(
-            "test \"$1 $2 $3 $4\" = 'run -Scli -Shttp -Sp3' && test -r \"$5\" && test \"$6\" = '{ENDPOINT}' || exit 3\ncat > '{}'\nprintf '%s' '{}'",
+            "test \"$1 $2 $3 $4 $5\" = 'run -Ccache=n -Scli -Shttp -Sp3' && test -r \"$6\" && test \"$7\" = '{ENDPOINT}' || exit 3\ncat > '{}'\nprintf '%s' '{}'",
             dir.path().join("request").display(),
             answer
         );
@@ -209,13 +209,33 @@ fn pumps_stdin_and_stdout_together_at_the_response_byte_boundary() -> Result<()>
 }
 
 #[test]
-fn metered_registration_binds_candidate_revision_and_replays_original_id() -> Result<()> {
+fn lost_result_is_durable_and_an_explicit_new_attempt_can_run() -> Result<()> {
+    use alertr::assessment::{Binding, Finding, consolidate_in, prepare_matches, verified_records};
+    use alertr::store::ConsultationJournal;
+    use std::collections::BTreeMap;
     use std::{
         io::{BufRead, BufReader, Read, Write},
         net::TcpListener,
         sync::mpsc,
         thread,
     };
+
+    #[derive(Default)]
+    struct Journal(BTreeMap<String, (String, Option<Value>)>);
+    impl ConsultationJournal for Journal {
+        fn reserve(&mut self, call: &str, task: &str) -> Result<bool> {
+            if self.0.contains_key(call) {
+                return Ok(false);
+            }
+            self.0.insert(call.into(), (task.into(), None));
+            Ok(true)
+        }
+        fn settle(&mut self, call: &str, task: &str, result: &Value) -> Result<Value> {
+            let (bound, outcome) = self.0.get_mut(call).context("missing intent")?;
+            anyhow::ensure!(bound == task, "conflict");
+            Ok(outcome.get_or_insert_with(|| result.clone()).clone())
+        }
+    }
     let temp = tempfile::tempdir()?;
     let token = temp.path().join("token");
     fs::write(&token, b"host-credential\n")?;
@@ -227,14 +247,13 @@ fn metered_registration_binds_candidate_revision_and_replays_original_id() -> Re
     let mut profile = script(
         temp.path(),
         &format!(
-            "cat > '{}'\ntest \"$6\" = '{}' || exit 23\nprintf '%s' '{{\"status\":\"invalid\"}}'",
+            "cat > '{}'\ntest \"$7\" = '{}' || exit 23\nprintf '%s' '{{\"status\":\"unavailable\"}}'",
             payload_log.display(),
             handle
         ),
     )?;
-    // run -Scli -Shttp -Sp3 <component> <endpoint>
     profile["endpoint"] = json!(format!("{origin}/v1/consultations"));
-    profile["costr"] = json!({"bearer_file":token,"tenant":"acme","site":"north"});
+    profile["costr"] = json!({"bearer_file":token,"tenant":"té","site":"north"});
     assert!(
         parse_enabled(&profile)?
             .for_operation(
@@ -248,18 +267,28 @@ fn metered_registration_binds_candidate_revision_and_replays_original_id() -> Re
             )
             .is_err()
     );
-    let exec = parse_enabled(&profile)?.for_operation(
-        "acme",
-        "north",
-        &"a".repeat(64),
-        &"b".repeat(64),
-        &"c".repeat(64),
-        "2025-01-02T00:00:00Z",
-        1,
-    )?;
+    let row: Value = serde_json::from_slice(include_bytes!("fixtures/assessment.json"))?;
+    let binding: Binding = serde_json::from_value(row["binding"].clone())?;
+    let finding: Finding = serde_json::from_value(row["finding"].clone())?;
+    let raw = row["raw"].as_str().context("raw input")?.as_bytes();
+    let matches = prepare_matches(row["match_receipt"].as_str().context("match")?.as_bytes())?;
+    let records = verified_records(&binding, &row["raw_receipt"], raw)?;
+    let cutoff = row["cutoff"].as_str().context("cutoff")?;
+    let executor = parse_enabled(&profile)?;
+    let exec = |ordinal| {
+        executor.for_operation(
+            &binding.tenant,
+            &binding.site_id,
+            &"a".repeat(64),
+            &finding.publication_id,
+            &"c".repeat(64),
+            cutoff,
+            ordinal,
+        )
+    };
     let (tx, rx) = mpsc::channel();
     let service = thread::spawn(move || -> Result<()> {
-        for i in 0..3 {
+        for _ in 0..2 {
             let (mut client, _) = socket.accept()?;
             let mut reader = BufReader::new(&client);
             let mut headers = std::collections::BTreeMap::new();
@@ -284,44 +313,95 @@ fn metered_registration_binds_candidate_revision_and_replays_original_id() -> Re
                 serde_json::from_slice::<Value>(&body)?,
             ))?;
             let out = serde_json::to_string(&json!({"endpoint":handle}))?;
-            let status = if i == 2 { "409 Conflict" } else { "200 OK" };
             write!(
                 client,
-                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}",
                 out.len()
             )?;
         }
         Ok(())
     });
-    let facts = json!({"host":"h","service":"s","executable":"e"});
     let mut tickets = candidates()?;
-    let mut calls = Vec::new();
-    for i in 0..3 {
-        if i == 2 {
-            tickets[0].revision = "v3".into();
-        }
-        let result = ticket_result(Some(&exec), &facts, &tickets, 5);
-        let call = rx.recv_timeout(Duration::from_secs(5))?;
-        if i == 2 {
-            assert!(
-                result.is_err(),
-                "a substituted consultation must refuse publication"
-            );
-        } else {
-            let result = result?;
-            assert_eq!(result["status"], "invalid");
-            assert_eq!(result["consultation_id"], call.0);
-        }
-        calls.push(call);
-    }
+    tickets[0].tenant = binding.tenant.clone();
+    tickets[0].available_at = cutoff.into();
+    let mut journal = Journal::default();
+    let mut assess = |ordinal, candidates: &[Ticket]| {
+        consolidate_in(
+            &finding,
+            &binding,
+            &records,
+            &matches,
+            cutoff,
+            candidates,
+            Some(&exec(ordinal)?),
+            5,
+            Some(&mut journal),
+        )
+    };
+    let alert = assess(1, &tickets)?;
+    let capability = &alert["alertr"]["capabilities"][1];
+    let first = rx.recv_timeout(Duration::from_secs(5))?;
+    assert_eq!(capability["consultation_id"], first.0);
+    assert_eq!(capability["status"], "indeterminate");
+    assert_eq!(alert["alertr"]["outcome"], "partial");
+    assert_eq!(alert["alertr"]["authorization"], "unresolved");
+    assert_eq!(assess(1, &tickets)?, alert);
+    let mut replacement = tickets.clone();
+    replacement[0].revision = "different".into();
+    assert!(assess(1, &replacement).is_err());
+    let explicitly_retried = assess(2, &tickets)?;
+    let second = rx.recv_timeout(Duration::from_secs(5))?;
+    assert_ne!(first.0, second.0);
+    assert_ne!(first.1, second.1);
+    assert_eq!(alert["event"]["id"], explicitly_retried["event"]["id"]);
     service
         .join()
         .map_err(|_| anyhow::anyhow!("registration server panicked"))??;
-    assert_eq!(calls[0], calls[1]);
-    assert_eq!(calls[0].0, calls[2].0);
-    assert_ne!(calls[0].1, calls[2].1);
     let payload = fs::read(payload_log)?;
-    assert_eq!(calls[0].2, json!({"request_sha256":sha(&payload)}));
+    assert_eq!(first.2, json!({"request_sha256":sha(&payload)}));
+    assert_eq!(first.2, second.2);
     assert!(!String::from_utf8(payload)?.contains("host-credential"));
+    Ok(())
+}
+
+#[test]
+fn cpu_profile_requires_a_scoped_costr_registration() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut profile = script(dir.path(), "exit 1")?;
+    profile["profile"] = json!("cpu");
+    assert!(parse_enabled(&profile).is_err());
+    profile["endpoint"] = json!("http://127.0.0.1:8181/v1/consultations");
+    profile["costr"] =
+        json!({"tenant":"acme","site":"north","bearer_file":dir.path().join("credential")});
+    assert!(parse_enabled(&profile)?.is_metered());
+    Ok(())
+}
+
+#[test]
+fn metered_indeterminate_cannot_be_resent_without_durable_state() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut profile = script(dir.path(), "exit 1")?;
+    profile["endpoint"] = json!("http://127.0.0.1:1/v1/consultations");
+    profile["costr"] =
+        json!({"bearer_file":dir.path().join("token"),"tenant":"acme","site":"north"});
+    let executor = parse_enabled(&profile)?.for_operation(
+        "acme",
+        "north",
+        &"a".repeat(64),
+        &"b".repeat(64),
+        &"c".repeat(64),
+        "2025-01-02T00:00:00Z",
+        1,
+    )?;
+    let result = ticket_result(
+        Some(&executor),
+        &json!({"host":"h","service":"s","executable":"e"}),
+        &candidates()?,
+        5,
+    );
+    assert!(
+        result.is_err(),
+        "a metered caller needs a durable journal before dispatch"
+    );
     Ok(())
 }

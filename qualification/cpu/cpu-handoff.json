@@ -1,0 +1,72 @@
+{
+  "packets_sha256": "b6c2fbb6f387bea94eec05463add45229cbca93e764cc273b996597e1b67feea",
+  "linkage_sha256": "3b44dc002e5abecef3c8a19399a78a63a6440882f177771138e64df2eb0dbe66",
+  "arms": {
+    "foundation_cpu_gguf_historical_handoff": {
+      "input_view": "historical_handoff",
+      "profile": {
+        "device": "cpu",
+        "model": "fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF",
+        "revision": "83bc51dee5c25c1a239c63bc61750e68af40c65e",
+        "gguf_sha256": "5813d725b38f0da1eac34486e44b70b0f728c2e2881c96873def69e76f8421ed",
+        "engine": "llama.cpp",
+        "engine_revision": "4227c9be4268ac844921b90f31595f81236bd317",
+        "prompt_sha256": "04982db7a9e4e0f30b4941121aae7f0bb671ad71c92a05d1f1e4b3980dc60f35",
+        "weight_updates": 0
+      },
+      "scope": "serial local worker generator, excludes HTTP, queue and publication",
+      "threads": 4,
+      "deadline_seconds": 150,
+      "cpu_model": "AMD EPYC 7543 32-Core Processor",
+      "cpu_quota": "400000 100000",
+      "worker_code_sha256": "51bfbc8cf056a3e4053b05e8e8be5368af7e524fe71c32f59237bd796696439e",
+      "model_verify_and_load_seconds": 14.111689179999303,
+      "first_request_including_model_load_seconds": 43.199329359998956,
+      "warm_latency": {
+        "n": 63,
+        "p50_seconds": 25.719904092000434,
+        "p95_seconds": 27.816415211000276,
+        "max_seconds": 30.410693883999556
+      },
+      "warm_alerts_per_second": 0.03867310742841106,
+      "peak_process_rss_bytes": 8577110016,
+      "quality": {
+        "present": {
+          "cases": 40,
+          "correct_with_quote": 5,
+          "wrong_suggestion": 6,
+          "abstained": 0,
+          "invalid": 29,
+          "timeout": 0,
+          "unavailable": 0
+        },
+        "absent": {
+          "cases": 24,
+          "false_suggestion": 4,
+          "abstained": 0,
+          "invalid": 20,
+          "timeout": 0,
+          "unavailable": 0
+        }
+      },
+      "rows_sha256": "ab4b5280f5cad1e711c05db078de2e801a4a0c11d234d4e38000f5e4b423a57c",
+      "ordered_requests_sha256": "18c1b7fe9fea77a643ff8bca048f715f6286964d8f73746620787d7b01a36804"
+    }
+  },
+  "execution_environment": {
+    "resources": {
+      "limits": {
+        "cpu": "4",
+        "memory": "8Gi"
+      },
+      "requests": {
+        "cpu": "4",
+        "memory": "8Gi"
+      }
+    }
+  },
+  "archived_l4_prompt_size_matches": 64,
+  "archived_l4_user_message_matches": 64,
+  "archived_l4_prompt_token_sequence_matches": 64,
+  "gguf_prompt_tokens_sha256": "b68d3ec591edffd6ceebca0069d40a540dcf85010f222ce1a0d1c72cadb80ff6"
+}

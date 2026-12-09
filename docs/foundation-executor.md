@@ -1,10 +1,24 @@
-# Optional Foundation-Sec executor
+# Optional change-ticket lookup
 
 Alertr runs deterministic evidence processing with no model configuration. Omit `--foundation-executor` or use a file containing `{"enabled":false}`. In both cases the processor records `related_change.status = disabled`. The core runs as the Rust `alertr` executable.
 
-When explicitly enabled, Alertr sends eligible requests through a pinned Wasmtime executable and a pinned WASI 0.3 HTTP component. The component calls the Foundation-Sec service on the GPU host. Each request contains the observed host, service and executable and up to four eligible ticket IDs and texts from the same tenant and site, available by the evidence cutoff. The endpoint comes from the operator configuration. The command passes an empty environment and grants the guest no filesystem preopens.
+## Select a profile
 
-## Provision the two ends
+| Executor file | Processing |
+| --- | --- |
+| `{"enabled":true,"profile":"bm25"}` | Rank locally using the observed host, service and executable. There is no worker or credential to configure. |
+| Foundation executor with `"profile":"cpu"` | Verify the Q4_K_M GGUF, llama.cpp engine revision, model revision, prompt digest and CPU device against the bundled profile. |
+| Foundation executor with `"profile":"cuda"`, or with the profile field omitted | Verify the original BF16 model revision, CUDA placement, GPU name, CUDA version and prompt digest. |
+
+Alertr scopes tickets to the ingest tenant and site. For BM25 and CPU the ticket must already be available at the alert observation instant. The existing CUDA profile uses the evidence cutoff.
+
+BM25 tokenizes Unicode alphanumeric runs, lowercases them, and scores unique query terms over the eligible ticket texts with `k1=1.2` and `b=0.75`. A suggestion requires a score of at least 0.5 and a lead of at least 0.25 over the runner-up. Alertr extracts a matching passage from the source and verifies the quote against the nominated revision. These thresholds are fixed in `bm25/1`.
+
+Both Foundation profiles use the pinned Wasmtime executable and WASI HTTP component, a configured endpoint and a bounded deadline. The component receives the observed host, service and executable and up to four eligible IDs and ticket texts. Alertr checks each returned ID and quotation against the supplied candidates before recording a suggestion. The guest runs with an empty environment and no filesystem preopens. The host disables Wasmtime’s on-disk compiler cache so read-only job filesystems can execute the component.
+
+The CPU worker serves `fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF` at model revision `83bc51dee5c25c1a239c63bc61750e68af40c65e`. Provision the GGUF file and the matching worker image on a private CPU node. Configure Costr's Foundation route with that exact model name and the worker's authenticated `/v1/change-ticket-metered` endpoint. A CPU nomination or abstention must carry the complete bundled execution record. [CPU execution pins](../capabilities/change-ticket/cpu-profile.json) · [CPU worker](../capabilities/change-ticket/cpu_worker.py)
+
+## Provision the CUDA worker and WASI transport
 
 On the GPU host, provision the pinned `fdtn-ai/Foundation-Sec-1.1-8B-Instruct` snapshot at revision `243b27655e01c87cc04fdb88632be7cd9e55ac1f`. Start the service from the Alertr checkout with its separate GPU dependencies.
 
@@ -39,7 +53,7 @@ jq -n --arg runtime "$runtime" --arg component "$component" \
     endpoint:"http://127.0.0.1:8765/v1/change-ticket"}' > /etc/alertr/foundation.json
 ```
 
-Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` to the processor. Alertr verifies both artifact digests before each invocation. For each successful answer or abstention, the trusted service returns the CUDA device, GPU name, CUDA version, model revision and prompt digest. Alertr rejects answers with missing execution metadata, CPU placement or a different model revision or prompt. Accepted answers carry that execution record into the alert. The Wasmtime invocation timeout per finding defaults to 180 seconds and can be set with `--timeout`. The endpoint accepts loopback HTTP or HTTPS. [Alertr processing command](first-processing.md#publish-findings-from-detectr)
+Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` to the processor. Alertr verifies both artifact digests before each invocation. For the CUDA profile the service returns the CUDA device, GPU name, CUDA version, model revision and prompt digest with each successful answer or abstention. Alertr requires CUDA placement and every associated pin for this profile. Accepted answers carry that execution record into the alert. The Wasmtime invocation timeout per finding defaults to 180 seconds and can be set with `--timeout`. The endpoint accepts loopback HTTP or HTTPS. [Alertr processing command](first-processing.md#publish-findings-from-detectr)
 
 ## What the analyst sees
 
@@ -48,6 +62,7 @@ Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` 
 | `disabled` / `inapplicable` | Execution was disabled, or the alert lacked service-installation facts or eligible tickets. |
 | `suggested` | A supplied ticket and a verbatim source passage passed verification. The analyst sees a possible related change and its provenance. |
 | `abstained` | The provider returned an explicit empty nomination. |
+| `indeterminate` | An earlier metered send may have reached the worker. Alertr publishes a partial alert and reuses this status on replay. |
 | `invalid` / `timeout` / `unavailable` | The optional capability could not produce a usable answer. Alertr publishes the verified evidence, marks consolidation partial and keeps authorization unresolved. |
 
 A possible related change has no authority to approve the operation, close the alert or change its identity. The April GPU trial found frequent wrong nominations when the originating ticket was absent. [Trial results](../README.md#what-the-first-trial-established)
@@ -64,13 +79,22 @@ target/debug/alertr-qualify wasi \
 
 ## Metered consultations through Costr
 
-For the optional metered route keep the same pinned runtime and component in the executor profile, set its `endpoint` to the trusted Costr registration URL ending in `/v1/consultations`, and add `"costr":{"tenant":"acme","site":"north","bearer_file":"/etc/alertr/costr.token"}`. The host reads this private credential. The optional `costr.ca_file` selects an additional PEM trust anchor. Use HTTPS between hosts. Plain HTTP is accepted only on loopback. Provision the Costr credential for the intended tenant, agent and Foundation route. The guest sees one scoped endpoint and the existing alert/ticket payload.
+The CPU profile requires a scoped Costr registration. Configure the executor with the pinned runtime and component, the Costr registration endpoint ending in `/v1/consultations`, and `"costr":{"tenant":"acme","site":"north","bearer_file":"/etc/alertr/costr.token"}`. The host reads this private grant for the tenant, agent and Foundation route. The guest receives a short-lived URL bound to that grant and the SHA-256 of the exact request. Keep the worker token separate. Costr returns the Foundation answer to Alertr and reports the attempt, input/output token counts and observed cost to the site OTLP receiver. Lost supplier usage produces an unknown cost.
 
-A workflow uses its admitted handoff ID. For a standalone invocation pass `--consultation-operation /private/jobs/JOB.json` and reuse that same file when recovering the same inputs. Alertr creates the file atomically and checks the retained input digest on retry. The logical call ID binds the operation, tenant, site, finding and attempt ordinal (default 1). The Costr registration also binds the exact payload digest, cutoff, candidate revisions, input set, and model, prompt, component and runtime pins. Changing `--consultation-attempt` explicitly requests another paid call. Preserve the operation file and the original profile during recovery. The capability’s `consultation_id` is part of the final immutable alert, so its original spend remains discoverable through current and historical SIEM revisions.
+Use HTTPS between hosts. The optional `costr.ca_file` adds a PEM trust anchor for host registration. The pinned Wasmtime guest uses its built-in web PKI roots. For a private CA, a loopback TLS-forwarding sidecar can verify the remote Costr certificate for both operations. Configure Costr's `public_origin` and Alertr's registration endpoint to use that same local origin. The returned consultation URL must match the registration origin.
 
-Start the existing serialized CUDA worker with `--meter-token-file /private/costr-worker.token --usage-journal /private/usage.sqlite` in addition to its model and port options. Costr calls the private `POST /v1/change-ticket-metered` route with its worker bearer and an `Idempotency-Key` attempt ID. The worker reserves the attempt before generation. When the encoded prompt exceeds 8,192 tokens, the metered worker records an invalid outcome with zero input and output tokens because it submitted no tokens for inference. Once generation returns it journals templated input IDs and all sampled output IDs, including the terminating EOS when present, before decoding and nomination validation. Its authenticated reply carries the usage next to the application outcome. The guest still receives only the closed nomination and execution result. The authenticated `GET /v1/usage/{attempt_id}` returns usage and outcome after a lost response. One live worker owns each usage journal. After a restart, the worker reports measured calls that lost their reply as `answer_lost`. A call interrupted before token counts were recorded retains unknown usage. Duplicate attempt submission returns a conflict. The worker journal stores counts and outcomes without request text or quotations. Keep the unmetered worker endpoint inside the trusted service boundary when deploying capped routes.
+Run `alertr init` on the selected destination before enabling metered calls. For each admitted workflow or standalone operation, Alertr reserves a row in `alertr.consultation` (PostgreSQL) or a conditional document in the Alertr state index (Elasticsearch). The logical ID binds tenant, site, operation, finding and attempt ordinal. The task digest binds the exact request, candidate revisions, input set, cutoff and execution pins. The reservation precedes registration and guest dispatch. Finalization stores the verified capability result in the private SIEM state. Recovery of a pending reservation finalizes it as indeterminate. Concurrent publishers use the same immutable outcome.
 
-For a local crash-recovery qualification, run the receipt-backed processor with the compiled service, processor, Wasmtime executable and reference component. The runner loads the controlled-generation fixture into the actual worker, starts a disposable loopback PostgreSQL instance from the locally installed `postgres:16` image and interrupts publication after settlement. It then verifies the recovered revision, the worker journal and the single costr debit. Run with a Python environment containing Pydantic.
+A workflow uses its admitted handoff ID. For standalone dispatch use `--consultation-operation /private/jobs/JOB.json` and retain that file, configuration and source inputs through recovery. Retry publication with the same operation and attempt ordinal. To authorize another paid consultation explicitly, choose a fresh `--consultation-attempt N` and follow the destination's normal predecessor or new workflow admission rules. Each ordinal can generate a separate Costr attempt. The alert keeps the original event ID and records its logical consultation ID. The private journal has the same retention requirement as publication replay.
+
+Complete pending workflows from the earlier PostgreSQL-backed Costr deployment on their original service before cutover. It alone holds the former receipts. Standalone operation files and incomplete Elasticsearch handoffs created before Alertr's journal are recovered conservatively as indeterminate when no attempt was explicitly requested. Earlier PostgreSQL workflow admissions have no durable marker until publication commits. Drain those admissions on their original deployment.
+
+
+## Bound a batch and verify publication recovery
+
+`--timeout` caps one finding's optional execution. `--consultation-budget 90` also limits the wall-clock time shared by all Foundation calls in that process. The budget starts before processing the findings and caps pin checks, Costr registration and guest execution. After expiry, eligible unsent findings receive a partial alert with `timeout`. A send that may already have reached the worker is indeterminate. Metered publication reuses the saved outcome on replay. The budget is part of the operation and handoff input binding when supplied. Set the enclosing job deadline high enough to allow deterministic validation and SIEM writes after expiry.
+
+The replay below uses the real stateless Costr server, Alertr, Wasmtime guest, CPU adapter, an OTLP/HTTP Protobuf receiver and a disposable PostgreSQL 16 container. Only generation is controlled. It interrupts publication after a verified answer, drops the worker connection after generation, interrupts settlement, and publishes with the worker stopped. It also stalls registration under a one-second shared budget and checks that all four findings publish. Install Pydantic and `opentelemetry-proto` in the test Python environment. [Recorded replay](../qualification/cpu/stateless-publication.json)
 
 ```sh
 python3 -B qualification/consultation-replay.py \

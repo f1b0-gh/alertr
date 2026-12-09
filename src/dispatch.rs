@@ -9,7 +9,7 @@ use std::{
 
 use crate::{
     assessment::{
-        Binding, Finding, GuardedDecisions, MAX_FINDINGS, Ticket, consolidate, instant,
+        Binding, Finding, GuardedDecisions, MAX_FINDINGS, Ticket, consolidate_in, instant,
         prepare_matches, verified_records,
     },
     catalogue,
@@ -69,6 +69,9 @@ pub struct Process {
         conflicts_with = "workflow_handoff"
     )]
     pub consultation_operation: Option<PathBuf>,
+    /// Total wall-clock seconds available for optional Foundation calls across this batch.
+    #[arg(long, requires="foundation_executor",value_parser=clap::value_parser!(u64).range(1..))]
+    pub consultation_budget: Option<u64>,
     /// Ordinal selected by the operator for an explicitly authorized attempt.
     #[arg(long, requires="foundation_executor",value_parser=clap::value_parser!(u32).range(1..))]
     pub consultation_attempt: Option<u32>,
@@ -155,7 +158,13 @@ fn optional(path: Option<&Path>, limit: usize) -> Result<Option<Vec<u8>>> {
     path.map(|p| read(p, limit)).transpose()
 }
 
-fn standalone_operation(path: &Path, inputs: &str) -> Result<String> {
+#[derive(Debug, PartialEq, Eq)]
+enum IntentVersion {
+    Legacy,
+    Journaled,
+}
+
+fn standalone_operation(path: &Path, inputs: &str) -> Result<(String, IntentVersion)> {
     use std::{
         fs::File,
         io::{Read, Write},
@@ -167,7 +176,7 @@ fn standalone_operation(path: &Path, inputs: &str) -> Result<String> {
     let mut random = [0u8; 32];
     File::open("/dev/urandom")?.read_exact(&mut random)?;
     let id = hex::encode(random);
-    let intent = json!({"format":"alertr.consultation-operation/1","operation_id":id,"inputs_sha256":inputs});
+    let intent = json!({"format":"alertr.consultation-operation/2","operation_id":id,"inputs_sha256":inputs});
     let mut staged = tempfile::NamedTempFile::new_in(dir)?;
     staged.write_all(&canonical(&intent)?)?;
     staged.as_file().sync_all()?;
@@ -178,16 +187,20 @@ fn standalone_operation(path: &Path, inputs: &str) -> Result<String> {
     }
     File::open(dir)?.sync_all()?;
     let saved = parse(&crate::store::trusted_file(path, 4096)?)?;
+    let version = match saved["format"].as_str() {
+        Some("alertr.consultation-operation/1") => IntentVersion::Legacy,
+        Some("alertr.consultation-operation/2") => IntentVersion::Journaled,
+        _ => anyhow::bail!("invalid consultation operation format"),
+    };
     require(
-        saved["format"] == "alertr.consultation-operation/1"
-            && saved["inputs_sha256"] == inputs
-            && saved["operation_id"].as_str().is_some_and(is_digest),
+        saved["inputs_sha256"] == inputs,
         "consultation operation bound to different inputs",
     )?;
-    Ok(saved["operation_id"]
+    let id = saved["operation_id"]
         .as_str()
-        .context("missing operation identity")?
-        .into())
+        .filter(|s| is_digest(s))
+        .context("invalid consultation identity")?;
+    Ok((id.into(), version))
 }
 
 pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
@@ -256,7 +269,7 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
     let raw = read(&args.raw, INPUT_LIMIT)?;
     let records = verified_records(&binding, &parse(&raw_receipt)?, &raw)?;
     let executor_bytes = optional(args.foundation_executor.as_deref(), 8192)?;
-    let executor = executor_bytes
+    let mut executor = executor_bytes
         .as_deref()
         .map(parse_executor)
         .transpose()?
@@ -287,15 +300,17 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
         metered || (args.consultation_operation.is_none() && args.consultation_attempt.is_none()),
         "consultation options require a metered executor",
     )?;
-    let operation = if metered {
-        let inputs = sha(&canonical(
-            &json!({"binding":sha(&binding_bytes),"findings":sha(&canonical(&serde_json::to_value(&findings)?)?),
+    let mut operation = if metered {
+        let mut inputs = json!({"binding":sha(&binding_bytes),"findings":sha(&canonical(&serde_json::to_value(&findings)?)?),
             "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"match_receipt":matches.digest,"cutoff":args.cutoff,
             "tickets":ticket_bytes.as_deref().map(sha),"executor":executor_bytes.as_deref().map(sha),
-            "guarded_decisions":args.guarded_decisions_sha256,"predecessors":pred_data.as_deref().map(sha)}),
-        )?);
-        let id = match &args.handoff_id {
-            Some(id) => id.clone(),
+            "guarded_decisions":args.guarded_decisions_sha256,"predecessors":pred_data.as_deref().map(sha)});
+        if let Some(budget) = args.consultation_budget {
+            inputs["consultation_budget"] = json!(budget);
+        }
+        let inputs = sha(&canonical(&inputs)?);
+        let (id, version) = match &args.handoff_id {
+            Some(id) => (id.clone(), IntentVersion::Journaled),
             None => standalone_operation(
                 args.consultation_operation
                     .as_deref()
@@ -303,7 +318,7 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
                 &inputs,
             )?,
         };
-        Some((id, inputs))
+        Some((id, inputs, version))
     } else {
         None
     };
@@ -313,6 +328,9 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
             "raw":sha(&raw),"raw_receipt":sha(&raw_receipt),"executor":executor_bytes.as_deref().map(sha),
             "tickets":ticket_bytes.as_deref().map(sha),"predecessors":pred_data.as_deref().map(sha),
             "ecspect":args.ecspect,"catalogue":args.catalogue,"timeout":args.timeout,"validation_timeout":args.validation_timeout});
+        if let Some(budget) = args.consultation_budget {
+            inputs["consultation_budget"] = json!(budget);
+        }
         if let Some(attempt) = args.consultation_attempt {
             inputs["consultation_attempt"] = json!(attempt);
         }
@@ -324,17 +342,28 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
         if store.recover_handoff(&receipt, &native)? {
             return Ok(vec![ack]);
         }
+        if let Some((_, _, version)) = &mut operation
+            && store.handoff_predates_journal(&receipt)?
+        {
+            *version = IntentVersion::Legacy;
+        }
         Some(receipt)
     } else {
         None
     };
+    if let Some(seconds) = args.consultation_budget {
+        executor
+            .as_mut()
+            .context("consultation budget requires an enabled Foundation executor")?
+            .start_budget(seconds)?;
+    }
     let mut items = findings
         .iter()
         .map(|f| {
             let admitted = operation
                 .as_ref()
-                .map(|(op, inputs)| {
-                    executor
+                .map(|(op, inputs, version)| {
+                    let mut admitted = executor
                         .as_ref()
                         .context("missing metered executor")?
                         .for_operation(
@@ -345,10 +374,14 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
                             inputs,
                             &args.cutoff,
                             args.consultation_attempt.unwrap_or(1),
-                        )
+                        )?;
+                    if *version == IntentVersion::Legacy && args.consultation_attempt.is_none() {
+                        admitted.recover_only();
+                    }
+                    Ok::<_, anyhow::Error>(admitted)
                 })
                 .transpose()?;
-            let mut alert = consolidate(
+            let mut alert = consolidate_in(
                 f,
                 &binding,
                 &records,
@@ -357,6 +390,7 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
                 &tickets,
                 admitted.as_ref().or(executor.as_ref()),
                 args.timeout,
+                Some(store),
             )?;
             if let Some(bundle) = guarded
                 .as_ref()
@@ -392,6 +426,19 @@ pub fn process(store: &mut Store, args: &Process) -> Result<Vec<Value>> {
 #[cfg(test)]
 mod consultation_tests {
     use super::*;
+    #[test]
+    fn pre_journal_standalone_intent_is_recognized_on_recovery() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("operation");
+        let inputs = sha(b"legacy");
+        let legacy = json!({"format":"alertr.consultation-operation/1","operation_id":sha(b"id"),"inputs_sha256":inputs});
+        std::fs::write(&path, canonical(&legacy)?)?;
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+        let recovered = standalone_operation(&path, &inputs)?;
+        assert_eq!(recovered, (sha(b"id"), IntentVersion::Legacy));
+        Ok(())
+    }
     #[test]
     fn standalone_operation_is_durable_and_refuses_substitution() -> Result<()> {
         let dir = tempfile::tempdir()?;

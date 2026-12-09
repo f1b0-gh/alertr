@@ -86,3 +86,27 @@ fn canonical_json_is_sorted_recursively_and_hashes_utf8() -> anyhow::Result<()> 
     assert!(codec::parse(br#"{"data":[{"x":0,"x":1}]}"#).is_err());
     Ok(())
 }
+
+#[test]
+fn batch_consultation_budget_is_opt_in_and_positive() {
+    let args = [
+        "alertr",
+        "--binding",
+        "b",
+        "--match-receipt",
+        "m",
+        "--raw-receipt",
+        "r",
+        "--raw",
+        "data",
+        "--findings",
+        "f",
+        "--cutoff",
+        "1970-01-01T00:00:20Z",
+        "--foundation-executor",
+        "cfg",
+        "--consultation-budget",
+    ];
+    assert!(ProcessCli::try_parse_from(args.into_iter().chain(["90"])).is_ok());
+    assert!(ProcessCli::try_parse_from(args.into_iter().chain(["0"])).is_err());
+}

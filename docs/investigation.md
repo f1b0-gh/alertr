@@ -30,4 +30,4 @@ alertr --destination /etc/alertr/alerts.json investigation cost-links \
   --finding-id "$finding_id" --source-revision "$revision"
 ```
 
-The result identifies the audience-specific Ladyness view and projected snapshot. A historical revision retains its own links after a successor is published. An empty `consultations` array means that this revision records no metered consultation ID. The host can pass these links to Costr's `analytics/clickhouse/investigation_spend.py` report when it has access to a signed tenant statement.
+The result identifies the audience-specific Ladyness view and projected snapshot. A historical revision retains its own links after a successor is published. An empty `consultations` array means that this revision records no metered consultation ID. Use each logical call ID to find the corresponding Costr supplier spans in the site's authorized OTLP trace backend. Sum known cost per distinct attempt span and report unknown attempts separately.

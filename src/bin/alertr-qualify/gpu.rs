@@ -168,3 +168,25 @@ pub(crate) fn replay(packets: &Path, generations: &Path) -> Result<Value> {
         "generations_sha256": expected["generations_sha256"]
     }))
 }
+
+pub(crate) fn ticket_bm25() -> Result<Value> {
+    use std::io::Read;
+    let mut raw = Vec::new();
+    std::io::stdin().lock().take(65537).read_to_end(&mut raw)?;
+    ensure!(raw.len() <= 65536, "oversized ticket request");
+    let request = parse(&raw)?;
+    let slate = request["tickets"]
+        .as_array()
+        .context("missing ticket candidates")?;
+    let tickets: Vec<Ticket> = slate
+        .iter()
+        .map(|t| {
+            serde_json::from_value(json!({
+                "id":t["id"], "text":t["text"], "revision":"replay", "tenant":"replay",
+                "site_id":"replay", "available_at":"1970-01-01T00:00:00Z"
+            }))
+        })
+        .collect::<serde_json::Result<_>>()?;
+    let executor = parse_executor(br#"{"enabled":true,"profile":"bm25"}"#)?;
+    ticket_result(executor.as_ref(), &request["alert"], &tickets, 1)
+}

@@ -16,6 +16,8 @@ The original Scenar test gave some unrelated tickets a booking date exactly seve
 
 For example, the operator’s handoff for a mail service described preventing a restored message from appearing twice in the index. The originating ticket described deduplicating the catalogue when mail is rehydrated. Foundation-Sec returned that ticket and the relevant passage. BM25 selected another ticket. The handoff was available in this synthetic trial. A bare Windows service event contains less context.
 
+The CPU pilot grades the historical handoff and the deployed host, service and executable inputs separately. The production BM25 rule suggested 5 verified origins out of 40 and 18 tickets when the origin was absent. [CPU qualification and measurements](cpu/README.md)
+
 A logistic regression ranked four candidate tickets per alert, holding out each entire office. Using the host, service and executable from the event, it found six origins in 31 suggestions. In 15 of the 40 slates containing the origin, at least one other candidate had identical values for every feature the ranker could see. With the synthetic handoff included and eight review slots per office, it found eight origins in 32 suggestions.
 
 ## Choose earlier investigations on Microsoft GUIDE
