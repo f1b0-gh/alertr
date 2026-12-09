@@ -14,11 +14,11 @@ target/debug/alertr-qualify workflow-delivery \
   --pipelinr "$pipelinr_binary" --out "$new_private_directory"
 ```
 
-The model replays also cover which investigation leads to show and how many incident-review slots to reserve during a shift. [Model replay results](model-replay.md) · [Duty lead example](shift-capacity/README.md)
+The ticket qualification measures suggestions and abstentions on the Scenar panel. A separate offline script scores incident-volume forecasts on historical GUIDE shifts. [Ticket replay](model-replay.md) · [Offline forecast replay](shift-capacity/README.md)
 
 ## First dispatch inputs
 
-The named Jujutsu workspace `first-detectr-dispatch` started at `72c1ae84dea4aed7d9e32bc6cd0e05d2c3dd2b32`. Scenar office 9325011 produced four raw Windows records. The S3 experiment acquired the original version from bucket `incoming-acme-a` on endpoint `qualified-s3` for tenant `acme`. Its first operator map assigned the bucket to `north`. The native Pipelinr verifier authenticated the original raw collection before the projection read its records. [Acquisition evidence](../docs/raw-bucket-site.md)
+The named Jujutsu workspace `first-detectr-dispatch` started at `72c1ae84dea4aed7d9e32bc6cd0e05d2c3dd2b32`. Scenar office 9325011 produced four raw Windows records. The S3 experiment acquired the original version from bucket `incoming-acme-a` on endpoint `qualified-s3` for tenant `acme`. Its first operator map assigned the bucket to `north`. The native Pipelinr verifier authenticated the original raw collection before the projection read its records. [Native qualification result](native-result.json) · [Alertr site binding](../docs/raw-bucket-site.md)
 
 The batch includes all four envelopes. The streaming Sigma selection checks Security Event ID 4697. The two matches preserve their source instants from `SystemTime` through `detectr.timestamp_ns`. Each source event ID is the SHA-256 of compact UTF-8 JSON with the ordered values `["alertr.raw-record/1", tenant, endpoint, receipt_sha256, one_based_line]`. The scorer selected both service installations and neither Sysmon process launch. This finite integration trial used every record and performed zero weight updates. The two scoped ticket texts are authored integration fixtures. They carry no independent work-order evidence.
 
@@ -38,7 +38,7 @@ The optional WASI executor calls `POST /v1/change-ticket` with `Content-Type: ap
 
 For the replay and transport controls, set `ALERTR_WORKER_PYTHON` to a Python interpreter with the GPU worker’s Pydantic dependency installed. These two Rust commands invoke the worker’s test adapter to exercise its production parser and HTTP handler.
 
-The requests built from the synthetic May events produced zero fresh generations. Scaleway reported the existing L4 instance running and its SSH server rejected noninteractive authentication. The separate archive replay ran the worker's reply parser on 64 April L4 generations with their original candidate texts. Sixty-two supplied a candidate ID with a verbatim quote. Two failed the check. This replay measures the citation check only. The April linkage scores are reported in [the previous comparison](../README.md).
+The requests built from the synthetic May events produced zero fresh generations. Scaleway reported the existing L4 instance running and its SSH server rejected noninteractive authentication. The separate archive replay ran the worker's reply parser on 64 April L4 generations with their original candidate texts. Sixty-two supplied a candidate ID with a verbatim quote. Two failed the check. This replay measures the citation check only. The historical linkage scores are recorded separately. [Ticket replay results](model-replay.md)
 
 ```sh
 target/debug/alertr-qualify replay-gpu "$april_native_packets" "$april_raw_generations"

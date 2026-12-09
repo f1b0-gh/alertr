@@ -8,7 +8,7 @@ Alertr runs deterministic evidence processing with no model configuration. Omit 
 | --- | --- |
 | `{"enabled":true,"profile":"bm25"}` | Rank locally using the observed host, service and executable. There is no worker or credential to configure. |
 | Foundation executor with `"profile":"cpu"` | Verify the Q4_K_M GGUF, llama.cpp engine revision, model revision, prompt digest and CPU device against the bundled profile. |
-| Foundation executor with `"profile":"cuda"`, or with the profile field omitted | Verify the original BF16 model revision, CUDA placement, GPU name, CUDA version and prompt digest. |
+| Foundation executor with `"profile":"cuda"`, or with the profile field omitted | Run NF4 inference with BF16 compute. Check the model revision, CUDA device and prompt digest and require a reported GPU name and CUDA version. |
 
 Alertr scopes tickets to the ingest tenant and site. For BM25 and CPU the ticket must already be available at the alert observation instant. The existing CUDA profile uses the evidence cutoff.
 
@@ -65,7 +65,7 @@ Pass `--foundation-executor /etc/alertr/foundation.json --tickets tickets.json` 
 | `indeterminate` | An earlier metered send may have reached the worker. Alertr publishes a partial alert and reuses this status on replay. |
 | `invalid` / `timeout` / `unavailable` | The optional capability could not produce a usable answer. Alertr publishes the verified evidence, marks consolidation partial and keeps authorization unresolved. |
 
-A possible related change has no authority to approve the operation, close the alert or change its identity. The April GPU trial found frequent wrong nominations when the originating ticket was absent. [Trial results](../README.md#what-the-first-trial-established)
+A suggested ticket leaves the original finding ID and its direct-evidence authorization unchanged. The archived L4 run suggested a different ticket in 22 of 24 cases where the originating ticket was absent. [Measured outcomes by profile and input](../qualification/cpu/README.md)
 
 ## Verify the transport
 

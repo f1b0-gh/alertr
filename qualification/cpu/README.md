@@ -12,7 +12,7 @@ The corrected Scenar panel contains 64 alerts. Each alert has four candidate tic
 
 Each quality arm accounts for all 64 cases. Every invocation completed within its deadline and the service replay returned a response for every call.
 
-The local Alertr BM25 replay achieved 73.37 cases/s and a p95 of 17.85 ms on this workstation. Timing includes launching a debug qualification binary for every already-eligible slate and reading its capability record. The archived rule splits camel case, removes common English words and selects a unique positive score. The production ranker lowercases alphanumeric runs and requires a score of at least 0.5 and a lead of at least 0.25. Candidate text, order, and private origin labels are identical across the three rows. [BM25 measurement](bm25.json) · [Regraded archived predictions](reference.json)
+The local Alertr BM25 replay achieved 73.37 cases/s and a p95 of 17.85 ms on this workstation. Timing includes launching a debug qualification binary for every already-eligible slate and reading its capability record. The archived rule splits camel case, removes common English words and selects a unique positive score. The production ranker lowercases alphanumeric runs and requires a score of at least 0.5 and a lead of at least 0.25. Candidate text, order, and private origin labels are identical across all five rows. [BM25 measurement](bm25.json) · [Regraded archived predictions](reference.json)
 
 The live AzPipeline worker reserved four vCPUs and 8 GiB. With two clients, Costr registration through redemption reached 2.42 alerts/min and took 53.61 s at p95 across 63 warmed requests. The worker queue accounted for 26.33 s at p95. Worker RSS peaked at 7.96 GiB and the container reached its 8 GiB memory limit with zero OOM events and zero restarts. The first call to the ready service took 29.94 s. Of all 64 calls, 38 returned HTTP 200 and 26 returned HTTP 422 for invalid model output. [Costr run and worker measurements](costr-cpu.json)
 
@@ -54,7 +54,7 @@ For the serving path, forward Costr through the site's authenticated private TLS
 ```sh
 python3 -B "$Q/live.py" --corpus "$CORPUS" --port "$COSTR_LOOPBACK_PORT" \
   --bearer-file "$ALERTR_BEARER_FILE" --profile capabilities/change-ticket/cpu-profile.json \
-  --concurrency 2
+  --concurrency 2 > live-result.json
 ```
 
 Keep the worker's request window exclusive while collecting queue measurements. The log grader checks all 64 distinct attempts and the warm-phase boundary before reporting queue wait and RSS. It accepts Kubernetes container timestamps.

@@ -2,7 +2,7 @@
 
 `alertr triage` runs one WASI 0.3 command component against an admitted advice request. The [reference policy](../capabilities/triage/guest/src/main.rs) requests advice for a nonempty pending batch and completes after a scored or unavailable result. An empty batch completes immediately. Every proposal preserves candidate identity and order.
 
-Alertr owns this optional policy host. Detectr produces findings and prepares native advice inputs. Pipelinr decides whether to dispatch a proposal and owns replay and workflow budgets. The change-ticket capability has a [separate WASI executor and GPU service](foundation-executor.md).
+Detectr supplies the native advice inputs. The host returns a proposal to the caller, which controls dispatch and replay. Change-ticket lookup has its own BM25, CPU and CUDA profiles. [Change-ticket configuration](foundation-executor.md)
 
 ## Configuration
 
@@ -68,8 +68,7 @@ step with `advice_status: "scored"` and the exact retained **advice-result** dig
 An accepted `advice-unavailable` result instead uses `"unavailable"`. A digest
 alone cannot prove either status; constructing and accepting these steps is a
 trusted host responsibility. The guest receives references, not raw logs, model
-weights, credentials or model scores. A more elaborate policy/input contract
-requires separate review and qualification.
+weights, credentials or model scores.
 
 The adapter returns `detectr.triage-result/1`, retaining configuration, task,
 component and proposal digests and `sandbox: "wasi-0.3"`. The proposal digest hashes
