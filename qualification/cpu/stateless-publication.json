@@ -1,0 +1,48 @@
+{
+  "artifacts_sha256": {
+    "runtime": "45b48cfa0c04a1564cba14d76fe22ffb764bf0fc661b802e73b3784f8827e46e",
+    "component": "2648a68bb213b3ca34bdd3af7b2fb3343e3901a8d3ec3ae0c648a859d91f171c",
+    "alertr": "40a647aedb1e59516086b828a11b4d3d59236bf33faa30de32601831cc137add",
+    "costr": "ad7f79e0b65c01a2a23654238832d29e42c990265657f70e200dd9b4ba55e99b"
+  },
+  "model_source": "CPU worker with controlled generation",
+  "store": "Alertr PostgreSQL",
+  "batch_budget": {
+    "budget_seconds": 1,
+    "per_finding_timeout_seconds": 60,
+    "publication_seconds": 1.208,
+    "published_timeouts": 4,
+    "registrations": 1,
+    "redemptions": 0
+  },
+  "event_id": "01d3e7573897b9c83ab4550074c49f4815254f061053822b36fd8cf41d8dd1c3",
+  "revisions": [
+    "a2fdf860120352d3707ee2ad0063104bb885ea271cba2904e3e610c0b7e5f395",
+    "8637b6fbddf5924ced313e900b838d4aa5a59406ad6256ecfa2c58cced3eebc4",
+    "3701d1e71f42542e7c2cd4b9a8bbd0301eec6f4850655558eaeae4fbe05e67c0"
+  ],
+  "known": {
+    "status": "suggested",
+    "usage": [
+      19,
+      5
+    ],
+    "amount_minor": 39,
+    "currency": "USD"
+  },
+  "lost": {
+    "status": "indeterminate",
+    "cost_status": "unknown",
+    "usage": null
+  },
+  "stopped_worker": {
+    "status": "indeterminate",
+    "cost_status": "unknown",
+    "published_and_replayed": true
+  },
+  "worker_generations": 2,
+  "otlp_attempt_spans": 3,
+  "interrupted_after_answer": true,
+  "interrupted_before_lost_result_settlement": true,
+  "replayed_without_new_attempt": true
+}

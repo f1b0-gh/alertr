@@ -403,3 +403,89 @@ fn elastic_mirror_replay_and_term_search_preserve_complete_source() -> Result<()
     assert_eq!(search["hits"]["hits"][0]["_source"], latest);
     Ok(())
 }
+
+fn consultation_recovery(open: impl Fn() -> Result<Store> + Sync) -> Result<()> {
+    let dir = tempdir()?;
+    let call = sha(dir.path().as_os_str().as_encoded_bytes());
+    let task = sha(b"request, inputs and pins");
+    let unknown =
+        json!({"capability":"related_change","status":"indeterminate","consultation_id":call});
+    let measured =
+        json!({"capability":"related_change","status":"abstained","consultation_id":call});
+    // Two independent job processes compete to send. Their only shared state is the SIEM.
+    let reservations = thread::scope(|s| -> Result<_> {
+        let writers: Vec<_> = (0..2)
+            .map(|_| s.spawn(|| open()?.reserve(&call, &task)))
+            .collect();
+        writers
+            .into_iter()
+            .map(|w| {
+                w.join()
+                    .map_err(|_| anyhow::anyhow!("publisher panicked"))?
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
+    assert_eq!(reservations.into_iter().filter(|v| *v).count(), 1);
+    let mut restarted = open()?;
+    assert!(!restarted.reserve(&call, &task)?);
+    assert!(
+        restarted
+            .settle(&call, &sha(b"substitution"), &unknown)
+            .is_err()
+    );
+    assert_eq!(restarted.settle(&call, &task, &unknown)?, unknown);
+    // A delayed original reply cannot overwrite the revision a recovering job published.
+    assert_eq!(open()?.settle(&call, &task, &measured)?, unknown);
+
+    let completed = sha(call.as_bytes());
+    assert!(restarted.reserve(&completed, &task)?);
+    assert_eq!(restarted.settle(&completed, &task, &measured)?, measured);
+    assert!(!open()?.reserve(&completed, &task)?);
+    assert_eq!(open()?.settle(&completed, &task, &unknown)?, measured);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires a disposable Elasticsearch instance selected by ALERTR_TEST_ELASTIC_CONFIG"]
+fn elastic_consultation_recovers_across_jobs() -> Result<()> {
+    let cluster = Cluster::new()?;
+    consultation_recovery(|| Ok(Store(Backend::Elastic(Box::new(cluster.store()?)))))
+}
+
+#[test]
+#[ignore = "requires ALERTR_TEST_PG_DESTINATION pointing to a disposable database"]
+fn postgres_consultation_recovers_across_jobs() -> Result<()> {
+    let file = PathBuf::from(env::var("ALERTR_TEST_PG_DESTINATION")?);
+    let open = || Store::open(Some(&file), None);
+    open()?.init()?;
+    consultation_recovery(open)
+}
+
+#[test]
+#[ignore = "requires a disposable Elasticsearch instance selected by ALERTR_TEST_ELASTIC_CONFIG"]
+fn distinguishes_new_from_legacy_incomplete_elastic_handoffs() -> Result<()> {
+    let cluster = Cluster::new()?;
+    let mut store = cluster.store()?;
+    let native = BTreeMap::new();
+    let mut receipt = json!({"tenant":"acme","site_id":"north","inputs_sha256":sha(b"input"),
+        "ack":{"format":"alertr.workflow-ack/1","handoff_id":sha(b"job"),"findings_sha256":sha(b"findings"),"committed":0}});
+    assert!(!store.recover_handoff(&receipt, &native)?);
+    let doc = cluster.send(
+        Method::GET,
+        "-alertr-state",
+        &format!("/_doc/handoff-{}", sha(b"job")),
+        None,
+    )?;
+    assert_eq!(doc["_source"]["binding"]["consultation_journal"], 1);
+    assert!(!store.handoff_predates_journal(&receipt)?);
+    receipt["ack"]["handoff_id"] = json!(sha(b"legacy-job"));
+    cluster.send(
+        Method::PUT,
+        "-alertr-state",
+        &format!("/_create/handoff-{}", sha(b"legacy-job")),
+        Some(&json!({"generation":0,"validated_with":receipt})),
+    )?;
+    assert!(!store.recover_handoff(&receipt, &native)?);
+    assert!(store.handoff_predates_journal(&receipt)?);
+    Ok(())
+}

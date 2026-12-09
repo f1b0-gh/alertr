@@ -154,3 +154,73 @@ fn checks_ticket_site_tenant_cutoff_and_revision_before_consulting() -> Result<(
     assert!(assess(&list(vec![ticket.clone(), ticket])?).is_err());
     Ok(())
 }
+
+#[test]
+fn bm25_ranks_only_eligible_tickets_and_abstains_on_weak_or_close_matches() -> Result<()> {
+    let row = fixture()?;
+    let binding: Binding = serde_json::from_value(row["binding"].clone())?;
+    let finding: Finding = serde_json::from_value(row["finding"].clone())?;
+    let matches = prepare_matches(string(&row, "match_receipt")?.as_bytes())?;
+    let records = verified_records(
+        &binding,
+        &row["raw_receipt"],
+        string(&row, "raw")?.as_bytes(),
+    )?;
+    let executor = alertr::executor::parse_executor(br#"{"enabled":true,"profile":"bm25"}"#)?;
+    let ticket = |id, text| Ticket {
+        id: String::from(id),
+        text: String::from(text),
+        revision: "v1".into(),
+        site_id: binding.site_id.clone(),
+        tenant: binding.tenant.clone(),
+        available_at: "1969-12-31T23:59:59Z".into(),
+    };
+    let assess = |tickets: &[Ticket]| {
+        consolidate(
+            &finding,
+            &binding,
+            &records,
+            &matches,
+            string(&row, "cutoff")?,
+            tickets,
+            executor.as_ref(),
+            1,
+        )
+    };
+    let winner = ticket("chosen", "Audit log.\nRestart SVC on HÔTE.");
+    let mut foreign = winner.clone();
+    foreign.site_id = "west".into();
+    let mut late = winner.clone();
+    // This ticket is admitted by the later batch cutoff, but it postdates the observation.
+    late.available_at = "1970-01-01T00:00:00Z".into();
+    let other = ticket("other", "Rotate printer queue.");
+    let alert = assess(&[foreign, late, other.clone(), winner.clone()])?;
+    let result = &alert["alertr"]["capabilities"][1];
+    assert_eq!(alert["alertr"]["authorization"], "unresolved");
+    assert_eq!(alert["event"]["id"], finding.publication_id);
+    assert_eq!(result["status"], "suggested");
+    assert_eq!(result["possible_related_change"]["id"], "chosen");
+    assert_eq!(
+        result["possible_related_change"]["quote"],
+        "Restart SVC on HÔTE."
+    );
+    for candidates in [
+        vec![other],
+        // A single matching term has positive score below the 0.5 minimum.
+        vec![ticket("weak", "SVC")],
+        // Two independent high-scoring documents are separated only by length normalization.
+        vec![
+            ticket("a", "hôte SVC"),
+            ticket("b", "hôte SVC work"),
+            ticket("c", "printer"),
+            ticket("d", "labels"),
+        ],
+        vec![winner, ticket("tie", "Audit log.\nRestart SVC on HÔTE.")],
+    ] {
+        let result = assess(&candidates)?;
+        let capability = &result["alertr"]["capabilities"][1];
+        assert_eq!(capability["status"], "abstained");
+        assert!(capability.get("possible_related_change").is_none());
+    }
+    Ok(())
+}

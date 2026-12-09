@@ -246,6 +246,50 @@ impl ElasticStore {
         ))
     }
 
+    pub fn reserve_consultation(&mut self, call: &str, task: &str) -> Result<bool> {
+        self.verify(Index::State, false)?;
+        self.http.write(
+            &self.state,
+            &format!("consultation-{call}"),
+            &json!({"generation":0,"validated_with":{"task_sha256":task}}),
+            None,
+        )
+    }
+
+    pub fn settle_consultation(
+        &mut self,
+        call: &str,
+        task: &str,
+        capability: &Value,
+    ) -> Result<Value> {
+        let id = format!("consultation-{call}");
+        loop {
+            let doc = self
+                .http
+                .read(&self.state, &id)?
+                .context("missing consultation reservation")?;
+            ensure!(
+                doc.source["validated_with"]["task_sha256"] == task,
+                crate::codec::Refusal("consultation identity already bound to different inputs")
+            );
+            if doc.source["generation"] == 1 {
+                return doc
+                    .source
+                    .get("alert")
+                    .cloned()
+                    .context("missing consultation result");
+            }
+            ensure!(
+                doc.source["generation"] == 0,
+                "invalid consultation reservation"
+            );
+            let complete = json!({"generation":1,"validated_with":doc.source["validated_with"],"alert":capability});
+            if self.http.write(&self.state, &id, &complete, Some(&doc))? {
+                return Ok(capability.clone());
+            }
+        }
+    }
+
     fn handoff(&mut self, receipt: &Value) -> Result<Document> {
         self.verify(Index::State, false)?;
         let id = format!("handoff-{}", job_id(receipt)?);
@@ -255,7 +299,7 @@ impl ElasticStore {
                 self.http.write(
                     &self.state,
                     &id,
-                    &json!({"generation":0,"validated_with":receipt}),
+                    &json!({"generation":0,"validated_with":receipt,"binding":{"consultation_journal":1}}),
                     None,
                 )?;
                 self.http
@@ -272,6 +316,10 @@ impl ElasticStore {
             crate::codec::Refusal("invalid handoff state")
         );
         Ok(doc)
+    }
+
+    pub fn handoff_predates_journal(&mut self, receipt: &Value) -> Result<bool> {
+        Ok(self.handoff(receipt)?.source["binding"]["consultation_journal"] != 1)
     }
 
     pub fn recover_handoff(

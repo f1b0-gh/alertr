@@ -1,0 +1,39 @@
+{
+  "packets_sha256": "b6c2fbb6f387bea94eec05463add45229cbca93e764cc273b996597e1b67feea",
+  "linkage_sha256": "3b44dc002e5abecef3c8a19399a78a63a6440882f177771138e64df2eb0dbe66",
+  "arms": {
+    "bm25_production": {
+      "input_view": "deployment_fields",
+      "binary_sha256": "5a557484e63d734084fa1965c8b117622b8084a210785cf22788dcc2e57833c7",
+      "scope": "new qualification CLI process per alert, eligible candidates supplied",
+      "serial_alerts_per_second": 73.37119029902267,
+      "latency": {
+        "n": 64,
+        "p50_seconds": 0.012091668002540246,
+        "p95_seconds": 0.01784538899664767,
+        "max_seconds": 0.03035715699661523
+      },
+      "quality": {
+        "present": {
+          "cases": 40,
+          "correct_with_quote": 5,
+          "wrong_suggestion": 21,
+          "abstained": 14,
+          "invalid": 0,
+          "timeout": 0,
+          "unavailable": 0
+        },
+        "absent": {
+          "cases": 24,
+          "false_suggestion": 18,
+          "abstained": 6,
+          "invalid": 0,
+          "timeout": 0,
+          "unavailable": 0
+        }
+      },
+      "rows_sha256": "d64dd884bf1c2d1ad75411f4331675b5bb20700ad146ee4f0db09e82d740b5f2",
+      "ordered_requests_sha256": "f284674a50e6b3471a263a72e7929b6e900c7d9b1f3a8db2ee5ddeadce78ff55"
+    }
+  }
+}

@@ -32,6 +32,7 @@ async fn request_body() -> Result<Vec<u8>, ()> {
 #[derive(Debug)]
 enum Failure {
     InvalidReply,
+    BeforeDispatch,
     Unavailable,
 }
 
@@ -48,13 +49,21 @@ async fn consult(endpoint: &str, body: Vec<u8>) -> Result<Value, Failure> {
     let response = http_from_wasi_response(incoming).map_err(|_| Failure::Unavailable)?;
     match response.status() {
         StatusCode::UNPROCESSABLE_ENTITY => return Err(Failure::InvalidReply),
+        StatusCode::BAD_REQUEST
+        | StatusCode::UNAUTHORIZED
+        | StatusCode::FORBIDDEN
+        | StatusCode::NOT_FOUND
+        | StatusCode::CONFLICT
+        | StatusCode::PAYLOAD_TOO_LARGE
+        | StatusCode::UNSUPPORTED_MEDIA_TYPE
+        | StatusCode::SERVICE_UNAVAILABLE => return Err(Failure::BeforeDispatch),
         StatusCode::OK => {}
         _ => return Err(Failure::Unavailable),
     }
     let bytes = Limited::new(response.into_body(), MAX_RESPONSE)
         .collect()
         .await
-        .map_err(|_| Failure::InvalidReply)?
+        .map_err(|_| Failure::Unavailable)?
         .to_bytes();
     serde_json::from_slice(&bytes).map_err(|_| Failure::InvalidReply)
 }
@@ -69,6 +78,7 @@ impl wasip3::exports::cli::run::Guest for Executor {
         let reply = match consult(endpoint, request).await {
             Ok(answer) => json!({"status":"ok","answer":answer}),
             Err(Failure::InvalidReply) => json!({"status":"invalid"}),
+            Err(Failure::BeforeDispatch) => json!({"status":"not_dispatched"}),
             Err(Failure::Unavailable) => json!({"status":"unavailable"}),
         };
         let data = serde_json::to_vec(&reply).map_err(|_| ())?;

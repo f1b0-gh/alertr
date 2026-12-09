@@ -252,6 +252,14 @@ impl Store {
             Backend::Elastic(es) => es.recover_handoff(receipt, native),
         }
     }
+    pub(crate) fn handoff_predates_journal(&mut self, receipt: &Value) -> Result<bool> {
+        match &mut self.0 {
+            Backend::Elastic(es) => es.handoff_predates_journal(receipt),
+            // Earlier Postgres workflows only recorded their final commit.
+            Backend::Postgres(_) => Ok(false),
+        }
+    }
+
     pub fn commit_handoff(
         &mut self,
         receipt: &Value,
@@ -298,6 +306,52 @@ impl Store {
                 }
                 Ok(())
             }
+        }
+    }
+}
+
+/// A reservation is durable before dispatch. Settlement returns the immutable winning
+/// capability, including when recovery finalizes a pending operation as indeterminate.
+pub trait ConsultationJournal {
+    fn reserve(&mut self, call: &str, task: &str) -> Result<bool>;
+    fn settle(&mut self, call: &str, task: &str, capability: &Value) -> Result<Value>;
+}
+
+impl ConsultationJournal for Store {
+    fn reserve(&mut self, call: &str, task: &str) -> Result<bool> {
+        require(
+            is_digest(call) && is_digest(task),
+            "invalid consultation identity",
+        )?;
+        match &mut self.0 {
+            Backend::Postgres(db) => Ok(db.execute(
+                "INSERT INTO alertr.consultation(call_id, task_sha256) VALUES ($1,$2)
+                 ON CONFLICT (call_id) DO NOTHING",
+                &[&call, &task],
+            )? == 1),
+            Backend::Elastic(es) => es.reserve_consultation(call, task),
+        }
+    }
+
+    fn settle(&mut self, call: &str, task: &str, capability: &Value) -> Result<Value> {
+        require(
+            is_digest(call) && is_digest(task),
+            "invalid consultation identity",
+        )?;
+        match &mut self.0 {
+            Backend::Postgres(db) => {
+                let row = db
+                    .query_opt(
+                        "UPDATE alertr.consultation SET capability=COALESCE(capability,$3)
+                     WHERE call_id=$1 AND task_sha256=$2 RETURNING capability",
+                        &[&call, &task, capability],
+                    )?
+                    .context(Refusal(
+                        "consultation identity already bound to different inputs",
+                    ))?;
+                Ok(row.try_get(0)?)
+            }
+            Backend::Elastic(es) => es.settle_consultation(call, task, capability),
         }
     }
 }

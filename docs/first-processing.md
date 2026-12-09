@@ -94,11 +94,11 @@ alertr prepare-catalogue ../ecspect-next "$catalogue" --ecspect "$ecspect_cli"
 
 The native CLI compiles the catalogue once per submitted batch. The cold check of the full 1,230-entry catalogue took 30 minutes on the shared qualification host. Its separate `--validation-timeout` defaults to 3,600 seconds. [Catalogue qualification](../qualification/catalogue-validation.json) A newly committed revision records which check ran. Requesting the catalogue check on an existing revision revalidates the submitted alert and preserves the original publication receipt. A failed requested check stops publication. ECSpect's structural validation does not grade the security significance of a match.
 
-## Enable the optional GPU capability
+## Enable optional change-ticket lookup
 
-The deterministic processor runs with Foundation-Sec disabled by default. An explicit configuration with `{"enabled":false}` has the same behavior. Enabling the capability requires a trusted configuration, the WASI component, and a reachable private GPU service. [Executor setup](foundation-executor.md)
+Add `--foundation-executor foundation.json --tickets tickets.json` to the process command. An omitted executor or `{"enabled":false}` disables the lookup. The file `{"enabled":true,"profile":"bm25"}` selects local lexical ranking. The `cpu` profile calls a quantized Foundation-Sec worker. The `cuda` profile calls the qualified GPU worker. [Executor setup and model pins](foundation-executor.md)
 
-The caller supplies up to four decision-time eligible tickets from authorized sources. Each has `id`, `revision`, `text`, `tenant`, `site_id` and `available_at`. Only service-installation facts and the eligible candidate IDs/texts enter the GPU request. Add `--foundation-executor foundation.json --tickets tickets.json` to the process command. An invalid reply, timeout, or unavailable service produces a partial revision with verified evidence and unresolved authorization. A valid cited nomination is a possible related change for human review.
+Each ticket carries `id`, `revision`, `text`, `tenant`, `site_id` and `available_at`. Supply up to four eligible tickets. Alertr checks the tenant, site and time, then sends the three observed facts and only the eligible IDs and texts to the selected ranker. A verified citation appears as a possible related change for human review. Failure of an optional inference produces a partial revision with verified evidence and unresolved authorization.
 
 ## Read and deliver
 

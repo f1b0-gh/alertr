@@ -39,7 +39,7 @@ Alertr also supports [sandboxed triage policies](docs/triage.md).
 
 ## How Costr accounts for model calls
 
-Costr tracks the cost of Alertr’s optional change-ticket lookup. To enable metering, point the Foundation executor at Costr’s `/v1/consultations` endpoint. Costr checks the tenant and agent budgets and reserves the call before the Foundation-Sec GPU worker runs. When the worker reports its input and output token counts, Costr applies the configured rates and signs a receipt. Alertr stores the consultation ID and request hash in the alert revision. If publication is interrupted, retrying the same handoff reuses the original consultation. [Configure a metered ticket lookup](docs/foundation-executor.md#metered-consultations-through-costr)
+Alertr can rank eligible change tickets locally with BM25 or consult a pinned Foundation-Sec CPU or CUDA worker. For metering, the host registers a digest-bound handle with stateless Costr at `/v1/consultations`. Costr records each attempted inference in OTLP with the observed usage and tariff when available. Alertr reserves the consultation in its selected SIEM before dispatch and preserves the settled outcome across publication replay. A lost answer produces an indeterminate consultation and a partial alert. [Configure ticket lookup and replay](docs/foundation-executor.md#metered-consultations-through-costr)
 
 To find the metered consultations for a published revision, run this command on the Alertr host with the authorized tenant, site and audience scope. It reads the stored revision, including one that a newer revision has superseded.
 
@@ -49,7 +49,7 @@ alertr --destination /etc/alertr/alerts.json investigation cost-links \
   --finding-id "$finding_id" --source-revision "$revision"
 ```
 
-Opening that revision in Ladyness is model-free. If the Ladyness host enables model assistance for the investigation, Costr meters each model turn separately. Its spend report matches the original consultation and those turns to receipts in the tenant’s signed statement. In a test with fixture rates, one ticket lookup accounted for 39 cents and two investigation turns for 56 cents, totaling 95 cents. Calls the statement does not cover are listed with an unknown amount. [Investigate a revision](docs/investigation.md) · [Run the Costr spend report](https://github.com/f1b0-gh/costr/blob/main/qualification/billing/README.md#spend-for-one-published-alertr-revision)
+Opening that revision in Ladyness is model-free. Costr meters model-assisted investigation turns separately. Match the original consultation ID and the investigation turn IDs to supplier spans in the site's authorized trace backend. Each attempt with missing usage carries an unknown cost. [Investigate a revision](docs/investigation.md)
 
 ## What the change-ticket trial established
 

@@ -308,16 +308,7 @@ class TicketHandler(BaseHTTPRequestHandler):
             ),
         )
 
-    def do_POST(self):
-        metered = self.path == "/v1/change-ticket-metered"
-        if metered:
-            if not self.authorized():
-                return
-            ids = self.headers.get_all("Idempotency-Key", [])
-            if len(ids) != 1 or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", ids[0]):
-                return self.send_error(400)
-        elif self.path != "/v1/change-ticket":
-            return self.send_error(404)
+    def read_ticket_request(self):
         if self.headers.get_content_type() != "application/json":
             return self.send_error(415)
         lengths = self.headers.get_all("Content-Length", [])
@@ -335,9 +326,23 @@ class TicketHandler(BaseHTTPRequestHandler):
         if len(data) != size:
             return self.send_error(400)
         try:
-            request = parse_request(data)
+            return parse_request(data)
         except (ValueError, RecursionError):
             return self.send_error(400)
+
+    def do_POST(self):
+        metered = self.path == "/v1/change-ticket-metered"
+        if metered:
+            if not self.authorized():
+                return
+            ids = self.headers.get_all("Idempotency-Key", [])
+            if len(ids) != 1 or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", ids[0]):
+                return self.send_error(400)
+        elif self.path != "/v1/change-ticket":
+            return self.send_error(404)
+        request = self.read_ticket_request()
+        if request is None:
+            return
         if metered:
             return self.metered(request, ids[0])
         try:

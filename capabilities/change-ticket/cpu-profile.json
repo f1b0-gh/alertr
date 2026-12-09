@@ -1,0 +1,10 @@
+{
+  "device": "cpu",
+  "model": "fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF",
+  "revision": "83bc51dee5c25c1a239c63bc61750e68af40c65e",
+  "gguf_sha256": "5813d725b38f0da1eac34486e44b70b0f728c2e2881c96873def69e76f8421ed",
+  "engine": "llama.cpp",
+  "engine_revision": "4227c9be4268ac844921b90f31595f81236bd317",
+  "prompt_sha256": "04982db7a9e4e0f30b4941121aae7f0bb671ad71c92a05d1f1e4b3980dc60f35",
+  "weight_updates": 0
+}

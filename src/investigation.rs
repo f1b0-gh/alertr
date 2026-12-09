@@ -134,6 +134,7 @@ pub fn project(
                         | "unavailable"
                         | "invalid"
                         | "inapplicable"
+                        | "indeterminate"
                 ),
                 "invalid capability status",
             )?;

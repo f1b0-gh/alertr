@@ -1,0 +1,20 @@
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build && rm -rf /var/lib/apt/lists/*
+# v0.3.16 embeds llama.cpp commit 4227c9be4268ac844921b90f31595f81236bd317.
+# Set the compiled ggml_commit() value when building the verified release archive without git.
+ENV CMAKE_BUILD_PARALLEL_LEVEL=2 \
+    CMAKE_ARGS="-DGGML_NATIVE=OFF -DGGML_CUDA=OFF -DGGML_METAL=OFF -DGGML_VULKAN=OFF -DGGML_RPC=OFF -DLLAMA_BUILD_NUMBER=0 -DLLAMA_BUILD_COMMIT=4227c9be4268ac844921b90f31595f81236bd317" \
+    PIP_NO_CACHE_DIR=1
+RUN python -m pip wheel --no-deps --wheel-dir=/wheels \
+    'llama-cpp-python @ https://files.pythonhosted.org/packages/e4/b4/c8cd17629ced0b9644a71d399a91145aedef109c0333443bef015e45b704/llama_cpp_python-0.3.16.tar.gz#sha256=34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6'
+
+FROM python:3.12-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS engine
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+COPY --from=build /wheels /wheels
+RUN python -m pip install --no-cache-dir 'numpy==2.3.5' 'diskcache==5.6.3' 'jinja2==3.1.6' 'pydantic==2.12.5' /wheels/*.whl && rm -rf /wheels
+
+FROM engine
+WORKDIR /app
+COPY cpu_worker.py worker.py cpu-profile.json prompt.txt ./
+USER 65532:65532
+ENTRYPOINT ["python", "-B", "cpu_worker.py"]

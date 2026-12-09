@@ -1,0 +1,54 @@
+{
+  "scope": "two simultaneous loopback HTTP calls per fresh CPU worker process; includes model digest check and load; OS page cache retained",
+  "process_starts": 5,
+  "threads": 4,
+  "cpu_profile": {
+    "device": "cpu",
+    "model": "fdtn-ai/Foundation-Sec-1.1-8B-Instruct-Q4_K_M-GGUF",
+    "revision": "83bc51dee5c25c1a239c63bc61750e68af40c65e",
+    "gguf_sha256": "5813d725b38f0da1eac34486e44b70b0f728c2e2881c96873def69e76f8421ed",
+    "engine": "llama.cpp",
+    "engine_revision": "4227c9be4268ac844921b90f31595f81236bd317",
+    "prompt_sha256": "04982db7a9e4e0f30b4941121aae7f0bb671ad71c92a05d1f1e4b3980dc60f35",
+    "weight_updates": 0
+  },
+  "packets_sha256": "b6c2fbb6f387bea94eec05463add45229cbca93e764cc273b996597e1b67feea",
+  "cold_latency": {
+    "n": 10,
+    "p50_seconds": 39.582157636001284,
+    "p95_seconds": 64.28210775300067,
+    "max_seconds": 64.28210775300067
+  },
+  "queue_wait": {
+    "n": 10,
+    "p50_seconds": 2e-05,
+    "p95_seconds": 30.19497,
+    "max_seconds": 30.19497
+  },
+  "model_load": {
+    "n": 5,
+    "p50_seconds": 9.474189537999337,
+    "p95_seconds": 9.874573008999505,
+    "max_seconds": 9.874573008999505
+  },
+  "peak_process_rss_bytes": 8557506560,
+  "cold_alerts_per_second": 0.0322155562078708,
+  "pod_cgroup_after_both_trials": {
+    "memory.max": "8589934592",
+    "memory.peak": "8589840384",
+    "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+    "cpu.max": "400000 100000"
+  },
+  "execution_environment": {
+    "resources": {
+      "limits": {
+        "cpu": "4",
+        "memory": "8Gi"
+      },
+      "requests": {
+        "cpu": "4",
+        "memory": "8Gi"
+      }
+    }
+  }
+}
