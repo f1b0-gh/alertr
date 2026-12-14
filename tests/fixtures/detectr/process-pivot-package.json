@@ -1,0 +1,40 @@
+{
+  "format": "detectr.package/1",
+  "id": "diagnostic-process-pivot",
+  "revision": "1",
+  "mode": "streaming",
+  "rules": "title: LSASS access\nid: lsass\nlogsource: {product: windows, category: process_access}\ndetection: {sel: {TargetImage|endswith: '\\lsass.exe'}, condition: sel}\n",
+  "checks": [
+    {
+      "rule_id": "lsass",
+      "role": "process_provenance",
+      "source": "process",
+      "subject_field": "process.id",
+      "max_age": 30
+    },
+    {
+      "rule_id": "lsass",
+      "role": "asset_criticality",
+      "source": "asset",
+      "subject_field": "host.id",
+      "max_age": 30
+    },
+    {
+      "rule_id": "lsass",
+      "role": "hash_reputation",
+      "source": "binary",
+      "max_age": 30,
+      "subject_from": {
+        "kind": "process_sha256",
+        "source": "process"
+      }
+    },
+    {
+      "rule_id": "lsass",
+      "role": "activity_authorization",
+      "source": "activity",
+      "subject_field": "activity.id",
+      "max_age": 30
+    }
+  ]
+}

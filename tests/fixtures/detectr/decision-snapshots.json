@@ -1,0 +1,102 @@
+[
+  {
+    "format": "enrichr.snapshot/1",
+    "source": "process",
+    "revision": "fixture-1",
+    "records": [
+      {
+        "id": "process-record",
+        "tenant": "acme",
+        "role": "process_provenance",
+        "subject": {
+          "kind": "process",
+          "value": "process-1"
+        },
+        "value": {
+          "kind": "provenance",
+          "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "observed_at": 10,
+        "retrieved_at": 12,
+        "applies_from": 0,
+        "applies_until": 25,
+        "expires_at": 40
+      }
+    ]
+  },
+  {
+    "format": "enrichr.snapshot/1",
+    "source": "asset",
+    "revision": "fixture-1",
+    "records": [
+      {
+        "id": "asset-record",
+        "tenant": "acme",
+        "role": "asset_criticality",
+        "subject": {
+          "kind": "asset",
+          "value": "asset-1"
+        },
+        "value": {
+          "kind": "criticality",
+          "value": 3
+        },
+        "observed_at": 10,
+        "retrieved_at": 12,
+        "applies_from": 0,
+        "applies_until": 25,
+        "expires_at": 40
+      }
+    ]
+  },
+  {
+    "format": "enrichr.snapshot/1",
+    "source": "binary",
+    "revision": "fixture-1",
+    "records": [
+      {
+        "id": "binary-record",
+        "tenant": "acme",
+        "role": "hash_reputation",
+        "subject": {
+          "kind": "hash",
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "value": {
+          "kind": "classification",
+          "value": "approved_diagnostic_binary"
+        },
+        "observed_at": 10,
+        "retrieved_at": 12,
+        "applies_from": 0,
+        "applies_until": 25,
+        "expires_at": 40
+      }
+    ]
+  },
+  {
+    "format": "enrichr.snapshot/1",
+    "source": "activity",
+    "revision": "fixture-1",
+    "records": [
+      {
+        "id": "activity-record",
+        "tenant": "acme",
+        "role": "activity_authorization",
+        "subject": {
+          "kind": "activity",
+          "value": "e1"
+        },
+        "value": {
+          "kind": "authorization",
+          "value": true
+        },
+        "observed_at": 10,
+        "retrieved_at": 12,
+        "applies_from": 0,
+        "applies_until": 25,
+        "expires_at": 40
+      }
+    ]
+  }
+]

@@ -14,9 +14,9 @@ use detectr::{
 };
 use serde_json::{Value, json};
 
-const PACKAGE: &[u8] = include_bytes!("../../detectr/examples/process-pivot-package.json");
-const POLICY: &[u8] = include_bytes!("../../detectr/examples/process-pivot-policy.json");
-const SNAPSHOTS: &[u8] = include_bytes!("../../detectr/examples/decision-snapshots.json");
+const PACKAGE: &[u8] = include_bytes!("fixtures/detectr/process-pivot-package.json");
+const POLICY: &[u8] = include_bytes!("fixtures/detectr/process-pivot-policy.json");
+const SNAPSHOTS: &[u8] = include_bytes!("fixtures/detectr/decision-snapshots.json");
 const CUTOFF: &str = "1970-01-01T00:00:20Z";
 const ENDPOINT: &str = "synthetic-ingest";
 
