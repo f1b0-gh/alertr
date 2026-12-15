@@ -36,3 +36,5 @@ For a metered model call, Alertr reserves the consultation in its destination be
 The `alertr investigation` commands export cited facts, inspect a supplied Ladyness review and list metered consultation IDs for a specific finding revision. Each command reads the configured destination using an operator-provided tenant, site and audience scope. [Investigation commands](docs/investigation.md)
 
 Alertr can also attach an admitted Detectr decision to an alert, run a sandboxed triage policy for one step, and deliver an immutable stream message. [Guarded decision example](docs/design.md#publishing-an-lsass-access-assessment) · [Triage command](docs/triage.md) · [Stream delivery](docs/stream-delivery.md) · [Rust handoff client](crates/alertr-handoff)
+
+[Rust crate reference](docs/rust-crates.md)
